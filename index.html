@@ -692,16 +692,25 @@ function tickerStep(t){
    チャイム/時計/焼き付き防止/夜間減光は template.html 側の既存機能を
    そのまま使う。ここはかおるの表示だけを差し替える。
 
-   サイズ/遠近法: 立ち姿の高さは 291 design px (s=1.0)。2026-12-29
-   実機評価で「体サイズを合わせる事を意識しろ」と指摘され、全クリップ
-   の立ち姿 bbox 高さと頭幅を実測して unit を再正規化した (walk 290 /
-   wave 291 / polish 291 / run 288 / trip 立ち 291)。座り系 (ride/
-   sleep/peek) は頭幅が walk と一致する unit のまま。サイズが変わる
-   のはレーンが変わる時だけ: 奥 s=0.86 (レーダー壁の裏), 中/手前
-   s=1.0。地面 y=700+200*s、サイズ・縦位置・影・移動速度は s に連動。
-   例外は trip 素材の内部ズーム: 転けてうつ伏せ/座りになるにつれ
-   素材内で体が約1.5倍に大きくなるため、pose.sm で逆補正して
-   見かけの体サイズを一定に保つ (立ち1.0 -> うつ伏せ0.67 -> 座り0.78)。
+   サイズ/遠近法: 2026-12-29 実機評価「座ったサイズが小さい 逆に歩くが
+   大きいなら小さい方に合わせれば？」で頭基準に寄せたが、頭身差で
+   立ち高さが240〜280とばらつき「まだサイズの差がある」と再評価。
+   第3弾は折衷正規化: 立ち高さと頭高の両方を同時に揃える
+   (幾何平均スケールを起点に、並べて見て微調整)。
+   実測した素材内の立ち高さ/頭高: walk1092/150, wave1074/155,
+   polish1100/165, trip立ち1027/165・座り頭〜接地1000/頭265,
+   run498/78, ride頭〜座面506/140, sleep頭〜接地594/150,
+   peek約225 (斜め)。
+   表示 (s=1.0): 立ち高さ walk276/wave273/polish270/trip260/run264
+   (平均268、ばらつき-3.1〜+2.7%), 頭高 37.9〜41.8
+   (平均40.2、-5.7〜+4.1%)。座り頭〜座面 ride143/sleep148/
+   trip147 (立ち平均の54%前後)。peekは奥レーンで頭38.5
+   (前41、歩きが奥レーンで頭32.6になるのとの差を縮小)。
+   サイズが変わるのはレーンが変わる時だけ: 奥 s=0.86 (レーダー壁の
+   裏), 中/手前 s=1.0。地面 y=700+200*s、サイズ・縦位置・影・
+   移動速度は s に連動。例外は trip 素材の内部ズーム: 転けて
+   うつ伏せ/座りになるにつれ素材内で体が大きくなるため、pose.sm で
+   逆補正する (立ち1.0 -> うつ伏せ/座り0.58)。
 
    座り (ride): テロップに座ってスクロールニュースに流される。
    テロップ速度 240 design px/s (左向き, template.html tickerStep)
@@ -710,32 +719,36 @@ function tickerStep(t){
    降りる時は歩きでブレーキしてから走り出す。
 
    歩行速度: 動画歩きは 1.5s 周期で、足滑りなし速度は表示高さx0.37/s。
-   表示高さ 291px では約108px/s。現行の穏やかな巡航 約97px/s に合わせ、
-   表示サイズは変えず再生速度を約0.90倍に落とす (周期 約1.67s)。
-   実際は瞬間の移動速度から再生速度を毎フレーム決めるので、登場の
-   減速・退場の加速・奥レーンでも足が滑らない。
-   走り (代替素材 8f/0.75s) は 1周期の移動量を 190px とみなして同様に
-   速度連動させる。
+   walk表示高さ 276px では約102px/s。巡航 約97px/s に合わせ再生速度を
+   約0.95倍に落とす。瞬間の移動速度から再生速度を毎フレーム決める
+   ので、登場の減速・退場の加速・奥レーンでも足が滑らない。
+   走り (代替素材 8f/0.75s) は表示高さに比例させ 1周期の移動量を
+   174px とみなして同様に速度連動させる。
 
    つながり: アクション切替は待機姿勢に近い所で 0.3s クロスフェード。
    正面 (手振り/座り/拭き掃除終わり) <-> 横向き (歩き/走り) も同じ。
    転ぶ素材は左向き小走りなので左右反転して右向き走りからつなぐ。
    同時再生は切替の0.3sだけ2本、通常は1本 (覗きの指先レイヤーは
-   同じ素材の複製で、壁の縁の細い帯だけを壁の前に出す)。 */
+   同じ素材の複製で、壁の縁の細い帯だけを壁の前に出す)。
+   注意: フェードアウト側は切替直前の姿勢 (prevPose) に固定して
+   出す。新しい姿勢の位置に前クリップを置くと、壁裏へ隠れた直後の
+   walk->peek で歩き姿が壁の左上 (y約487) に跳ねて一瞬映る
+   (2026-12-29 実機「隠れた後 上にちらっと何か映る」の正体)。 */
 var TICKER_Y = 900, RADAR_EDGE_X = 1270, HORIZON_Y = 700;
 var DEPTH_BACK = 0.86, DEPTH_MID = 1.0;
-var BASE_H = 291; /* standing height, design px at s=1.0 */
+var BASE_H = 265; /* nominal height, design px at s=1.0 (compromise-normalized) */
+var WALK_H = 276; /* walk display height for foot-slide speed */
 /* clip metadata: crop size in source px, anchor (cx, ground/seat)
-   in crop px, unit = source px per standing height, flip =素材自体の向き反転 */
+   in crop px, unit = source px per nominal height, flip =素材自体の向き反転 */
 var CLIP_META = {
-  walk:  {cw:574, ch:1123, ax:269,  ay:1112, unit:1095, loop:true,  shadow:150},
-  wave:  {cw:460, ch:1110, ax:249,  ay:1097, unit:1080, loop:false, shadow:150},
-  ride:  {cw:520, ch:930,  ax:232,  ay:523,  unit:1095, loop:true,  shadow:180},
-  polish:{cw:540, ch:1130, ax:351,  ay:1115, unit:1100, loop:false, shadow:150},
-  sleep: {cw:1240,ch:760,  ax:598,  ay:685,  unit:1095, loop:false, shadow:270},
-  trip:  {cw:2050,ch:1160, ax:1488, ay:1100, unit:1060, loop:false, shadow:320, flip:true},
-  run:   {cw:360, ch:544,  ax:182,  ay:535,  unit:505,  loop:true,  shadow:160},
-  peek:  {cw:540, ch:640,  ax:380,  ay:596,  unit:1095, loop:false, shadow:120}
+  walk:  {cw:574, ch:1123, ax:269,  ay:1112, unit:1050, loop:true,  shadow:142},
+  wave:  {cw:460, ch:1110, ax:249,  ay:1097, unit:1044, loop:false, shadow:141},
+  ride:  {cw:520, ch:930,  ax:232,  ay:523,  unit:938,  loop:true,  shadow:190},
+  polish:{cw:540, ch:1130, ax:351,  ay:1115, unit:1080, loop:false, shadow:139},
+  sleep: {cw:1240,ch:760,  ax:598,  ay:685,  unit:1064, loop:false, shadow:252},
+  trip:  {cw:2050,ch:1160, ax:1488, ay:1100, unit:1046, loop:false, shadow:287, flip:true},
+  run:   {cw:360, ch:544,  ax:182,  ay:535,  unit:500,  loop:true,  shadow:147},
+  peek:  {cw:540, ch:640,  ax:380,  ay:596,  unit:1332, loop:false, shadow:84}
 };
 function ease(u){ return u*u*(3-2*u); }
 function lerp(a,b,u){ return a+(b-a)*u; }
@@ -779,7 +792,7 @@ function kaoruPose(t){
     return P(lerp(1125,1400,travel(u,0.08)),feet,lerp(DEPTH_MID,DEPTH_BACK,ease(u)),false,"walk",null,true); }
   /* 覗く: 切り口 x=480 をパネル左縁に合わせ、体は壁の裏レイヤー。
      feet は腰の位置に合わせる (素材は腰から上)。 */
-  if(t<25.7) return P(RADAR_EDGE_X,748,DEPTH_BACK,false,"peek",null,true,1150);
+  if(t<25.7) return P(RADAR_EDGE_X,726,DEPTH_BACK,false,"peek",null,true,1300);
   /* 壁の裏から左へ出てくる。奥->中レーンは隠れている間に戻す */
   if(t<29.0){ var u2=(t-25.7)/3.3;
     return P(lerp(1400,1180,travel(u2,0.05)),feet,
@@ -800,8 +813,7 @@ function kaoruPose(t){
   /* 転ぶ->うつ伏せ->四つん這い->座って怒る (素材10s, 反転して右向き)。
      素材内で体が大きくなる分を sm で逆補正し、見かけのサイズを保つ */
   if(t<51.0){ var tt=t-41.0;
-    var sm = tt<2.2?1 : tt<3.8?lerp(1,0.67,ease((tt-2.2)/1.6)) :
-             tt<5.8?0.67 : tt<8.3?lerp(0.67,0.78,ease((tt-5.8)/2.5)) : 0.78;
+    var sm = tt<2.2?1 : tt<3.8?lerp(1,0.58,ease((tt-2.2)/1.6)) : 0.58;
     return P(1740,feet,DEPTH_MID,false,"trip",
       tt<3.2?"trip":(tt<6.2?"stars":(tt>8.0?"anger":null)),false,null,false,sm); }
   /* 立ち上がって左へ歩く (座り怒り->歩きはクロスフェード) */
@@ -823,7 +835,7 @@ function kaoruPose(t){
 var EXTRA_TEXT = {stars:"✦ ✦ ✦", sparkle:"✦ ✦", sleep:"Z z z", anger:"💢", trip:"!"};
 /* video elements: one per clip, only the active one plays
    (plus 0.3s crossfade overlap and the peek finger layer) */
-var vidEls = {}, curClip = null, prevClip = null, fadeStart = 0;
+var vidEls = {}, curClip = null, prevClip = null, prevPose = null, fadeStart = 0;
 function initKaoruVideos(){
   var layer = $("kaoruLayer");
   Object.keys(CLIP_META).forEach(function(name){
@@ -838,11 +850,23 @@ function initKaoruVideos(){
   });
   var front = $("kaoruFront");
   front.muted = true; front.playsInline = true; front.preload = "auto";
+  front.style.opacity = "0"; front.style.display = "none";
   front.src = VIDEOS.peek;
 }
 function playClip(v, fromStart){
-  if(fromStart){ try{ v.currentTime = 0; }catch(e){} }
+  if(fromStart){
+    /* hide until the seek to 0 lands, so the previous loop's last
+       frame does not flash while currentTime=0 is still seeking */
+    v._seeking = true; v._seekAt = performance.now();
+    v.onseeked = function(){ v._seeking = false; };
+    try{ v.currentTime = 0; }catch(e){ v._seeking = false; }
+  }
   var pr = v.play(); if(pr && pr.catch) pr.catch(function(){});
+}
+function seekPending(v){
+  if(!v._seeking) return false;
+  if(performance.now() - v._seekAt > 250){ v._seeking = false; return false; }
+  return true;
 }
 function placeVideo(v, pose, opacity){
   var m = CLIP_META[pose.clip];
@@ -865,13 +889,10 @@ function drawKaoru(t){
   var now = t/1000;
   var pose = kaoruPose(now);
   if(pose.clip !== curClip){
-    prevClip = curClip; curClip = pose.clip; fadeStart = now;
+    prevClip = curClip; prevPose = lastPose; /* freeze outgoing pose */
+    curClip = pose.clip; fadeStart = now;
     playClip(vidEls[curClip], true);
-    if(curClip === "peek"){
-      var fr0 = $("kaoruFront");
-      try{ fr0.currentTime = 0; }catch(e){}
-      var pr = fr0.play(); if(pr && pr.catch) pr.catch(function(){});
-    }
+    if(curClip === "peek") playClip($("kaoruFront"), true);
   }
   var fade = clamp01((now-fadeStart)/0.3);
   /* playback rate: walk/run follow ground speed (no foot slide) */
@@ -880,22 +901,23 @@ function drawKaoru(t){
     var dt = 0.05;
     var vel = Math.abs(kaoruPose(now+dt).cx - kaoruPose(now-dt).cx) / (2*dt);
     var rate = curClip === "walk"
-      ? vel / (0.37 * BASE_H * pose.s)
-      : vel * 0.75 / 190;
+      ? vel / (0.37 * WALK_H * pose.s)
+      : vel * 0.75 / 174;
     v.playbackRate = Math.max(0.15, Math.min(1.6, rate));
     if(pose.hidden){ if(!v.paused) v.pause(); }
     else if(v.paused) playClip(v, false);
   } else if(v.playbackRate !== 1) v.playbackRate = 1;
-  var placed = placeVideo(v, pose, pose.hidden ? 0 : fade);
+  var placed = placeVideo(v, pose, (pose.hidden || seekPending(v)) ? 0 : fade);
   if(prevClip && prevClip !== curClip){
     var pv = vidEls[prevClip];
-    if(fade < 1 && lastPose){
-      var pp = lastPose; pp.clip = prevClip;
-      placeVideo(pv, pp, 1-fade);
+    if(fade < 1 && prevPose){
+      /* outgoing clip stays at its own last pose (position, lane,
+         sm) while fading; never re-place it at the new pose */
+      placeVideo(pv, prevPose, 1-fade);
     } else {
       pv.style.display = "none"; pv.style.opacity = "0";
       if(!pv.paused) pv.pause();
-      prevClip = null;
+      prevClip = null; prevPose = null;
     }
   }
   lastPose = pose;
@@ -907,10 +929,10 @@ function drawKaoru(t){
     var leftEdge = pose.cx - m.ax*k;
     var stripL = Math.max(0, RADAR_EDGE_X-leftEdge);
     var stripR = Math.max(0, placed.dispW-(RADAR_EDGE_X+14-leftEdge));
-    placeVideo(front, pose, fade);
-    front.style.zIndex = 50;
     front.style.clipPath = "inset("+(placed.dispH*0.40)+"px "+stripR+
       "px "+(placed.dispH*0.40)+"px "+stripL+"px)";
+    placeVideo(front, pose, seekPending(front) ? 0 : fade);
+    front.style.zIndex = 50;
   } else front.style.display = "none";
   /* shadow stays on the ground plane */
   var sh = $("shadow");
