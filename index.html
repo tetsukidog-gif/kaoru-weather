@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b0e14">
 <link rel="manifest" href="manifest.json">
@@ -13,7 +13,14 @@
   html,body { width:100%; height:100%; overflow:hidden; background:#05070a;
     font-family:"Noto Sans CJK JP","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;
     color:#f0f3f7; cursor:none; }
-  #fit { position:absolute; left:50%; top:50%; width:2340px; height:1080px;
+  /* Phone browser tab: make the page slightly scrollable and scroll
+     once on load so Chrome collapses its toolbar (address bar),
+     giving a near-fullscreen view without any tap. The stage is
+     position:fixed, so content does not move. */
+  html.scrollHide, html.scrollHide body { overflow-x:hidden; overflow-y:auto; height:auto; }
+  #scrollSpacer { display:none; height:160px; }
+  html.scrollHide #scrollSpacer { display:block; }
+  #fit { position:fixed; left:50%; top:50%; width:2340px; height:1080px;
     transform-origin:center center; }
   #stage { position:absolute; inset:0; overflow:hidden; }
   #shift { position:absolute; inset:0; transition:transform 8s linear; }
@@ -142,15 +149,18 @@
      Info-program layout (2026-12-29): YouTube big at centre-left
      (1280x720, video only, no label), info around it - header on
      top, news list / graphs in the right column, weekly weather
-     band along the bottom. fit() scales TV to 86% and sits it
-     high for overscan safe area (93% clipped, and at 88% the
-     weekly band's rain % still sat at the very bottom edge on
-     the real TV, 2026-12-29 photos). #fit must also shrink to the 1920
+     band along the bottom. fit() scales TV only to 96% so the
+     cast fills the screen (86-88% left big black margins,
+     2026-12-29); overscan safety comes from internal padding
+     instead - header/cards sit 64px in from the design edges
+     and the weekly band 56px up from the bottom, so even if
+     the TV crops a few % nothing important is cut. #fit must
+     also shrink to the 1920
      design width, otherwise the 2340-wide phone stage centres
      the TV content off to the left and pushes the credit off
      the right edge. Default (no param) stays 2340x1080. */
   body.tv #fit { width:1920px; }
-  body.tv #header { width:1920px; height:104px; padding:0 36px; }
+  body.tv #header { width:1920px; height:104px; padding:0 64px; }
   body.tv #dateClock { font-size:36px; }
   body.tv #clock { margin-left:20px; }
   body.tv #clock .sec { font-size:24px; }
@@ -158,12 +168,12 @@
   body.tv #screenTitle.warn { font-size:34px; }
   body.tv #examCountdown { font-size:28px; margin:0 auto; padding:5px 20px; }
   body.tv #weatherSummary { font-size:31px; }
-  body.tv #screens { width:1920px; top:104px; height:712px; }
-  body.tv .screen { padding:10px 36px; }
+  body.tv #screens { width:1920px; top:104px; height:700px; }
+  body.tv .screen { padding:10px 64px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
   /* right info column (x 1352..1884), YouTube occupies the left */
-  body.tv #newsGrid { margin-left:1316px; display:flex; flex-direction:column;
+  body.tv #newsGrid { margin-left:1266px; display:flex; flex-direction:column;
     gap:8px; height:100%; }
   /* chat wrapper flattened: all 7 cards share the column height
      (otherwise main takes 57% and the 6 bubbles crush/overflow,
@@ -181,14 +191,14 @@
   body.tv .newsBubble .headline { font-size:30px; line-height:1.18;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
-  body.tv #graphRow { margin-left:1316px; grid-template-columns:1fr;
+  body.tv #graphRow { margin-left:1266px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
   body.tv .graphCard { padding:14px 22px; }
   body.tv .graphCard h3 { font-size:34px; }
   body.tv .graphCard canvas { height:262px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:36px; bottom:46px;
-    width:1848px; height:206px; margin:0; gap:14px; z-index:35; }
+  body.tv #weekRow { position:absolute; left:64px; bottom:56px;
+    width:1792px; height:206px; margin:0; gap:14px; z-index:35; }
   body.tv .dayCard { padding:10px 4px 6px; border-radius:20px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
@@ -203,10 +213,10 @@
   body.tv #warnBody { font-size:46px; }
   body.tv #warnSub { font-size:42px; margin-top:36px; }
   body.tv[data-screen="rain"] #ytBox { display:none; }
-  body.tv #dots { width:1920px; bottom:14px; }
-  body.tv #updated { left:36px; top:auto; bottom:12px; font-size:18px; }
-  body.tv #tap { right:470px; top:auto; bottom:10px; font-size:18px; }
-  body.tv #voiceCredit { right:36px; bottom:12px; font-size:16px; }
+  body.tv #dots { width:1920px; bottom:16px; }
+  body.tv #updated { left:64px; top:auto; bottom:16px; font-size:18px; }
+  body.tv #tap { right:500px; top:auto; bottom:14px; font-size:18px; }
+  body.tv #voiceCredit { right:64px; bottom:16px; font-size:16px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -215,11 +225,11 @@
      moves constantly and runs on Japan time. Video only, no
      label. Muted autoplay; click for sound, so it never clashes
      with the voice chime. */
-  #ytBox { position:absolute; left:36px; top:108px; width:1244px;
-    height:700px; z-index:55; border-radius:16px; overflow:hidden;
+  #ytBox { position:absolute; left:64px; top:112px; width:1210px;
+    height:681px; z-index:55; border-radius:16px; overflow:hidden;
     border:3px solid rgba(255,255,255,.3);
     box-shadow:0 12px 40px rgba(0,0,0,.55); background:#000; }
-  #ytBox video { display:block; width:1244px; height:700px; border:0;
+  #ytBox video { display:block; width:1210px; height:681px; border:0;
     pointer-events:none; background:#000; object-fit:cover; }
   /* transparent shield: clicks land on the page (fullscreen + audio
      unlock for the whole page), never on the YouTube player, so the
@@ -280,6 +290,7 @@
   <div id="tap">タップで全画面</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
+<div id="scrollSpacer"></div>
 <script>
 "use strict";
 var TV = /[?&]tv=1/.test(location.search);
@@ -350,10 +361,9 @@ function periodOf(h){ if(h>=22||h<6) return "nightmode"; if(h<10) return "mornin
   if(h<16) return "day"; if(h<19) return "evening"; return "night"; }
 function fit(){
   var s = Math.min(innerWidth/DESIGN_W, innerHeight/1080);
-  if(TV) s *= 0.86; /* overscan safe area: TV edges get cut off */
-  /* TV sits high: bottom (weekly band) clipped first */
+  if(TV) s *= 0.96; /* fill the screen; internal padding guards edges */
   $("fit").style.transform =
-    "translate(-50%,"+(TV?"-53%":"-50%")+") scale("+s+")";
+    "translate(-50%,"+(TV?"-50.5%":"-50%")+") scale("+s+")";
 }
 addEventListener("resize", fit); fit();
 function pad2(n){ return (n<10?"0":"")+n; }
@@ -8576,8 +8586,10 @@ function isStandaloneFS(){
 }
 function updateTapHint(forceShow){
   var el = $("tap"); if(!el) return;
-  if(TV){ el.textContent = "クリックで音声オン";
-    el.style.display = audioUnlocked && !forceShow ? "none" : ""; return; }
+  if(TV){ el.textContent = isStandaloneFS() ? "クリックで音声オン"
+      : "クリックで全画面・音声オン";
+    el.style.display = isStandaloneFS() && audioUnlocked && !forceShow
+      ? "none" : ""; return; }
   if(isStandaloneFS() && audioUnlocked && !forceShow){
     el.style.display = "none"; return;
   }
@@ -9468,12 +9480,13 @@ document.addEventListener("visibilitychange", function(){
   }
 });
 var escapeTried = false;
-/* TV mode: never requestFullscreen on click. Brave/Chromium casting
-   a tab can promote the page's video (YouTube iframe) to fullscreen
-   on the TV instead of the whole page (seen 2026-12-29 even with
-   the shield + fs=0). Click only unlocks audio; fullscreen is the
-   browser's own (F11) if wanted. Phone mode keeps tap-fullscreen. */
-if(TV) $("tap").textContent = "クリックで音声オン";
+/* TV mode click = page fullscreen + audio unlock. This was
+   disabled while the video was a YouTube iframe (casting promoted
+   the iframe video alone to fullscreen, 2026-12-29); the current
+   HLS <video disableRemotePlayback> opts out of media remoting,
+   so the whole page should fullscreen and mirror. Without
+   fullscreen the cast tab only fills part of the TV. */
+if(TV) $("tap").textContent = "クリックで全画面・音声オン";
 document.addEventListener("dblclick", function(e){
   if(TV) e.preventDefault();
 }, true);
@@ -9483,7 +9496,7 @@ document.addEventListener("click", function(){
     try{ window.top.location.href = window.location.href; return; }
     catch(e){}
   }
-  if(!TV){
+  {
     var el = document.documentElement;
     if(el.requestFullscreen) el.requestFullscreen().catch(function(){});
     else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
@@ -9507,6 +9520,33 @@ if(!TV && !isStandaloneFS()){
   }catch(e){}
 }
 document.addEventListener("fullscreenchange", updateTapHint);
+/* Install prompt: keep it so a long-press can offer installing the
+   page as a fullscreen app (WebAPK). One install, then every launch
+   is fullscreen with no tap. */
+var installPrompt = null;
+addEventListener("beforeinstallprompt", function(e){
+  e.preventDefault(); installPrompt = e;
+});
+var pressTimer = null;
+document.addEventListener("pointerdown", function(){
+  if(TV || !installPrompt) return;
+  pressTimer = setTimeout(function(){
+    if(installPrompt){ var pr = installPrompt; installPrompt = null; pr.prompt(); }
+  }, 1200);
+});
+document.addEventListener("pointerup", function(){
+  if(pressTimer){ clearTimeout(pressTimer); pressTimer = null; }
+});
+/* Hide the browser toolbar without a tap (phone tab only). */
+if(!TV && !DUMMY && !isStandaloneFS()){
+  document.documentElement.classList.add("scrollHide");
+  var hideBar = function(){ try{ window.scrollTo(0, 160); }catch(e){} };
+  setTimeout(hideBar, 300); setTimeout(hideBar, 1200); setTimeout(hideBar, 3000);
+  document.addEventListener("fullscreenchange", function(){
+    if(document.fullscreenElement)
+      document.documentElement.classList.remove("scrollHide");
+  });
+}
 /* Service worker: enables home-screen install (fullscreen launch).
    Network-first so page updates are never stuck in cache. */
 if("serviceWorker" in navigator && location.protocol === "https:" && !DUMMY){
