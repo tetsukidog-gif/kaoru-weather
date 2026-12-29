@@ -94,14 +94,29 @@
   #newsGrid { display:grid; grid-template-columns:1020px 1fr; gap:36px;
     height:100%; }
   .newsMain { position:relative; display:flex; flex-direction:column;
-    justify-content:center; gap:40px; padding:56px 60px;
+    justify-content:center; gap:30px; padding:48px 60px 64px;
     background:rgba(28,36,50,.88); border:3px solid rgba(255,255,255,.2);
     border-left:20px solid #f0f3f7; border-radius:44px; overflow:hidden; }
   .newsMain .chip { align-self:flex-start; font-size:50px; font-weight:700;
     color:#10151e; border-radius:999px; padding:10px 40px; }
-  .newsMain .headline { font-size:88px; line-height:1.38; font-weight:700;
-    display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical;
+  .newsMain .headline { font-size:80px; line-height:1.32; font-weight:700;
+    display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical;
     overflow:hidden; }
+  /* Top story gains information (2026-12-29): summary or related
+     headlines + source/time/next, signage style (headline +
+     ~54-150 char body). Bubbles stay headline-only, so rotating
+     to the top actually reveals more. */
+  .newsDetail, .newsMeta, .newsProgress { display:none; }
+  .newsMain .newsDetail { display:block; font-size:43px; line-height:1.45;
+    color:#c9d2dc; border-top:2px solid rgba(255,255,255,.16);
+    padding-top:26px; display:-webkit-box; -webkit-line-clamp:3;
+    -webkit-box-orient:vertical; overflow:hidden; }
+  .newsMain .newsDetail:empty { display:none; }
+  .newsMain .newsMeta { display:block; font-size:36px; color:#93a1b3; }
+  .newsMain .newsProgress { display:block; position:absolute; left:0;
+    bottom:0; height:10px; width:100%; background:rgba(255,255,255,.12); }
+  .newsMain .newsProgress i { display:block; height:100%; width:0;
+    background:#ffd65c; }
   .newsMain.empty .headline { color:#7d8794; }
   #newsChat { display:flex; flex-direction:column; gap:14px; min-width:0; }
   .newsBubble { position:relative; flex:1; width:94%;
@@ -222,12 +237,18 @@
   body.tv .newsMain, body.tv .newsBubble { flex:1; min-height:0; width:100%;
     flex-direction:row; align-items:center; justify-content:flex-start;
     gap:18px; padding:8px 22px; border-radius:24px; border-left-width:12px; }
-  body.tv .newsMain { flex:1.7; background:rgba(52,74,104,.92);
-    border-color:rgba(255,214,92,.55); }
+  body.tv .newsMain { flex:2.1; background:rgba(52,74,104,.92);
+    border-color:rgba(255,214,92,.55); flex-direction:column;
+    align-items:flex-start; justify-content:center; gap:7px;
+    padding:12px 22px 18px; }
+  body.tv .newsMain .newsDetail { font-size:23px; line-height:1.35;
+    padding-top:8px; -webkit-line-clamp:2; }
+  body.tv .newsMain .newsMeta { font-size:20px; }
+  body.tv .newsMain .newsProgress { height:5px; }
   body.tv .newsMain .chip, body.tv .newsBubble .chip { flex:none;
     min-width:118px; text-align:center; font-size:30px; padding:5px 6px; }
-  body.tv .newsMain .headline { font-size:36px; line-height:1.2;
-    -webkit-line-clamp:3; }
+  body.tv .newsMain .headline { font-size:34px; line-height:1.18;
+    -webkit-line-clamp:2; }
   body.tv .newsBubble .headline { font-size:30px; line-height:1.18;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
@@ -344,7 +365,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.0.7</div>
+  <div id="patchMark">Version 1.1.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -359,7 +380,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ax";
+var PAGE_VERSION = "20261229ay";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -664,7 +685,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.0.7 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.1.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -9559,6 +9580,43 @@ function rssUrl(q, topic){
   return "https://news.google.com/rss/search?q="+encodeURIComponent(q)+
     "&hl=ja&gl=JP&ceid=JP:ja";
 }
+function sourceOf(rawTitle){
+  var m = (rawTitle||"").match(/\s+-\s+([^-]{1,30})$/);
+  return m ? m[1].trim() : "";
+}
+function detailOf(desc, title, source){
+  /* Google News description is a link list: first link repeats
+     the headline, later links are related headlines from other
+     outlets. NHK description is a plain summary. Use whichever
+     adds information beyond the headline. */
+  if(!desc) return "";
+  var doc = new DOMParser().parseFromString(desc, "text/html");
+  var links = [], seen = {};
+  Array.prototype.forEach.call(doc.querySelectorAll("a"), function(a){
+    var t = cleanTitle(a.textContent);
+    if(t.length>=10 && t!==title && !seen[t] && !isWeatherForecast(t)){
+      seen[t]=1; links.push(t);
+    }
+  });
+  if(links.length) return "関連：" + links.slice(0,2).join(" ／ ");
+  var text = (doc.body ? doc.body.textContent : "")
+    .replace(/\s+/g," ").trim();
+  if(source) text = text.replace(source,"").trim();
+  if(text.indexOf(title)===0) text = text.slice(title.length).trim();
+  return text.length>=20 ? text.slice(0,150) : "";
+}
+function relTime(pub){
+  if(!pub) return "";
+  var t = Date.parse(String(pub).replace(" ","T") +
+    (/Z|[+-]\d\d:?\d\d$/.test(pub) ? "" : "Z")); /* rss2json: UTC */
+  if(isNaN(t)) t = Date.parse(pub);
+  if(isNaN(t)) return "";
+  var m = Math.max(0, Math.round((Date.now()-t)/60000));
+  if(m<2) return "たった今";
+  if(m<60) return m+"分前";
+  if(m<60*24) return Math.round(m/60)+"時間前";
+  return Math.round(m/1440)+"日前";
+}
 function fetchCategory(cat, q){
   var topic = cat==="全国" ? "NATION" : cat==="ワールド" ? "WORLD" : null;
   var url = "https://api.rss2json.com/v1/api.json?rss_url="+
@@ -9567,12 +9625,15 @@ function fetchCategory(cat, q){
     var out = [];
     (d.items||[]).forEach(function(it){
       var t = cleanTitle(it.title);
+      var item = {title:t, source:sourceOf(it.title) || it.author || "",
+        pub:it.pubDate || "",
+        detail:detailOf(it.description || it.content, t, sourceOf(it.title))};
       if(cat==="新店"){
         if(OPEN_WORDS.some(function(w){ return t.indexOf(w)>=0; }) &&
            NEAR.some(function(p){ return t.indexOf(p)>=0; }) && usable(t) &&
-           !isWeatherForecast(t)) out.push(t);
+           !isWeatherForecast(t)) out.push(item);
       } else if(usable(t, cat==="ネット" ? 52 : 40) &&
-                !isWeatherForecast(t)) out.push(t);
+                !isWeatherForecast(t)) out.push(item);
     });
     return out.slice(0,8);
   }).catch(function(){ return []; });
@@ -9585,7 +9646,11 @@ function fetchNhkFallback(){
       var items = doc.getElementsByTagName("item"), out = [];
       for(var i=0;i<items.length && out.length<6;i++){
         var t = cleanTitle(items[i].getElementsByTagName("title")[0].textContent);
-        if(usable(t) && !isWeatherForecast(t)) out.push(t);
+        var descEl = items[i].getElementsByTagName("description")[0];
+        var pubEl = items[i].getElementsByTagName("pubDate")[0];
+        if(usable(t) && !isWeatherForecast(t)) out.push({title:t,
+          source:"NHK", pub:pubEl ? pubEl.textContent : "",
+          detail:detailOf(descEl ? descEl.textContent : "", t, "NHK")});
       }
       return out;
     }).catch(function(){ return []; });
@@ -9595,11 +9660,13 @@ function renderNews(byCat){
   function take(cat){
     var list = byCat[cat] || [];
     for(var i=0;i<list.length;i++){
-      if(isWeatherForecast(list[i])) continue;
-      var key = list[i].replace(/[\s　]/g,"").slice(0,24);
+      var it = typeof list[i]==="string" ? {title:list[i]} : list[i];
+      if(!it || !it.title || isWeatherForecast(it.title)) continue;
+      var key = it.title.replace(/[\s　]/g,"").slice(0,24);
       if(seen[key]) continue;
       seen[key] = 1;
-      return {cat:cat, title:list[i]};
+      return {cat:cat, title:it.title, source:it.source||"",
+        pub:it.pub||"", detail:it.detail||""};
     }
     return null;
   }
@@ -9626,7 +9693,7 @@ var newsCards = [], newsMainIdx = 0, newsStartIdx = 0, newsTimer = null;
 var newsNodes = [], newsSig = "";
 function renderNewsLayout(animate){
   if(!newsCards.length) return;
-  var sig = newsCards.map(function(c){ return c.cat+"|"+c.title; }).join("\n");
+  var sig = newsCards.map(function(c){ return c.cat+"|"+c.title+"|"+(c.detail||"")+"|"+(c.source||"")+"|"+(c.pub||""); }).join("\n");
   var fresh = (sig !== newsSig || newsNodes.length !== newsCards.length);
   if(fresh){
     newsSig = sig;
@@ -9635,7 +9702,10 @@ function renderNewsLayout(animate){
       var d = document.createElement("div");
       d.style.borderLeftColor = col;
       d.innerHTML = '<span class="chip" style="background:'+col+'">'+
-        esc(c.cat)+'</span><div class="headline">'+esc(c.title)+'</div>';
+        esc(c.cat)+'</span><div class="headline">'+esc(c.title)+'</div>'+
+        '<div class="newsDetail">'+esc(c.detail||"")+'</div>'+
+        '<div class="newsMeta"></div>'+
+        '<div class="newsProgress"><i></i></div>';
       return d;
     });
   }
@@ -9655,6 +9725,20 @@ function renderNewsLayout(animate){
       "newsBubble " + ((slot-1)%2 ? "right" : "left")) +
       (c.empty ? " empty" : "");
     n.style.zIndex = (slot===0 || slot===order.length-1) ? 5 : 1;
+    if(slot===0){
+      var next = newsCards[order[1]] || {};
+      var meta = [c.source, relTime(c.pub),
+        (newsMainIdx+1)+"/"+newsCards.length,
+        next.cat ? "次は"+next.cat : ""].filter(Boolean).join(" ・ ");
+      var metaEl = n.querySelector(".newsMeta");
+      if(metaEl) metaEl.textContent = meta;
+      var bar = n.querySelector(".newsProgress i");
+      if(bar && bar.animate && !HOLD){
+        bar.getAnimations().forEach(function(a){ a.cancel(); });
+        bar.animate([{width:"0%"},{width:"100%"}],
+          {duration:7000, easing:"linear", fill:"forwards"});
+      }
+    }
     if(slot===0) grid.appendChild(n); else chat.appendChild(n);
   });
   /* drop the previous (now empty) chat column before adding the new */
@@ -9716,14 +9800,24 @@ function startNewsRotation(){
 function stopNewsRotation(){ clearInterval(newsTimer); newsTimer = null; }
 function fetchNews(){
   if(DUMMY){
+    var now = new Date(Date.now()-25*60000).toISOString();
+    function dum(title, source, detail){
+      return [{title:title, source:source, pub:now, detail:detail}]; }
     renderNews({
-      "福山":["福山城で冬のライトアップが始まりました"],
-      "広島":["広島の路面電車、新しい車両のお披露目がありました"],
-      "新店":["近くのパン屋さんが週末にオープンします"],
-      "全国":["年末年始の高速道路、帰省ラッシュがピークに"],
-      "ネット":["猫がこたつで丸くなる動画が話題になっています"],
-      "岡山":["後楽園で新春の行事に向けた準備が進んでいます"],
-      "ワールド":["海外の動物園で双子のパンダが公開されました"]});
+      "福山":dum("福山城で冬のライトアップが始まりました","中国新聞",
+        "天守閣が色とりどりに照らされ、訪れた人たちが写真を撮っていました。点灯は来月末まで続きます。"),
+      "広島":dum("広島の路面電車、新しい車両のお披露目がありました","RCC",
+        "関連：新型車両は来春から順次運行 ／ バリアフリー対応を強化"),
+      "新店":dum("近くのパン屋さんが週末にオープンします","号外NET",
+        "焼きたてパンと地元野菜のサンドイッチが並ぶ予定です。"),
+      "全国":dum("年末年始の高速道路、帰省ラッシュがピークに","NHK",
+        "下り線を中心に各地で渋滞が発生し、ピークは夕方まで続く見込みです。"),
+      "ネット":dum("猫がこたつで丸くなる動画が話題になっています","ねとらぼ",
+        "再生回数は一日で100万回を超え、コメント欄はほっこりする声で埋まっています。"),
+      "岡山":dum("後楽園で新春の行事に向けた準備が進んでいます","山陽新聞",
+        "松の剪定や門松の設置が進み、正月の来園者を迎える支度が整いつつあります。"),
+      "ワールド":dum("海外の動物園で双子のパンダが公開されました","共同通信",
+        "公開初日から長い列ができ、母子そろって元気な姿を見せました。")});
     return;
   }
   var jobs = NEWS_QUERIES.map(function(cq){ return fetchCategory(cq[0], cq[1]); });
