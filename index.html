@@ -733,7 +733,14 @@ function tickerStep(t){
    注意: フェードアウト側は切替直前の姿勢 (prevPose) に固定して
    出す。新しい姿勢の位置に前クリップを置くと、壁裏へ隠れた直後の
    walk->peek で歩き姿が壁の左上 (y約487) に跳ねて一瞬映る
-   (2026-12-29 実機「隠れた後 上にちらっと何か映る」の正体)。 */
+   (2026-12-29 実機「隠れた後 上にちらっと何か映る」の正体)。
+
+   Motion Design Skill (LottieFiles, MIT) 由来のつなぎ改善
+   (2026-12-29 プレビュー、未反映): クロスフェード opacity を
+   線形->smoothstep (相補関係維持)、登場停止直後に最大+5px・
+   0.35s の settle、extra は70ms遅延+200msフェードイン+6px上昇、
+   退場加速 r 0.08->0.067 (Exit≒Entranceの69%)、走り出し前に
+   150ms・後ろへ8pxの anticipation。サイズ/接地/速度は不変。 */
 var TICKER_Y = 900, RADAR_EDGE_X = 1270, HORIZON_Y = 700;
 var DEPTH_BACK = 0.86, DEPTH_MID = 1.0;
 var BASE_H = 265; /* nominal height, design px at s=1.0 (compromise-normalized) */
@@ -783,8 +790,12 @@ function kaoruPose(t){
   var feet = TICKER_Y;
   /* 登場: 画面外左から巡航で入り、最後の1歩で減速して止まる */
   if(t<3.9) return P(lerp(-95,225,travelBrake(t/3.9,0.297)),feet,DEPTH_MID,false,"walk");
-  /* 手振り (正面, 素材4.0s: 待機->手振り->待機) */
-  if(t<7.9) return P(225,feet,DEPTH_MID,false,"wave");
+  /* 手振り (正面, 素材4.0s: 待機->手振り->待機)。
+     止まった直後の0.35sだけ最大+5pxのsettle (Follow Through)。
+     sin^2 の山なので両端で速度0、足滑りは最大でも約45px/s・一瞬 */
+  if(t<7.9){ var settle = t<4.25 ?
+      5*Math.pow(Math.sin(Math.PI*(t-3.9)/0.35),2) : 0;
+    return P(225+settle,feet,DEPTH_MID,false,"wave"); }
   /* レーダーまで歩く */
   if(t<17.7) return P(lerp(225,1125,travel((t-7.9)/9.8,0.05)),feet,DEPTH_MID,false,"walk");
   /* 壁の裏へ: 奥レーンへ下がりながらパネル裏に入る */
@@ -808,8 +819,11 @@ function kaoruPose(t){
   /* 飛び降りてブレーキ: 流れる速度 240px/s から歩きで止まる */
   if(t<34.1){ var bt=(t-33.6)/0.5;
     return P(148-60*(1-(1-bt)*(1-bt)),feet,DEPTH_MID,true,"walk"); }
+  /* 走り出し前のanticipation: 150msだけ後ろ (左) へ8px引く。
+     両端で速度0なのでブレーキ終わり/走り出しと滑らかにつながる */
+  if(t<34.25) return P(88-8*ease((t-34.1)/0.15),feet,DEPTH_MID,true,"walk");
   /* 向き直って走り出す */
-  if(t<41.0) return P(lerp(88,1740,travelAccel((t-34.1)/6.9,0.12)),feet,DEPTH_MID,false,"run",null,false);
+  if(t<41.0) return P(lerp(80,1740,travelAccel((t-34.25)/6.75,0.12)),feet,DEPTH_MID,false,"run",null,false);
   /* 転ぶ->うつ伏せ->四つん這い->座って怒る (素材10s, 反転して右向き)。
      素材内で体が大きくなる分を sm で逆補正し、見かけのサイズを保つ */
   if(t<51.0){ var tt=t-41.0;
@@ -828,7 +842,7 @@ function kaoruPose(t){
     return P(lerp(945,930,ease(Math.min(st/0.6,1))),891+19*lie,DEPTH_MID,false,"sleep",
       (st>4.0&&st<8.5)?"sleep":null); }
   /* 退場: 立ち上がって左へ、画面外まで巡航のまま出る */
-  if(t<91.2) return P(lerp(930,-95,travelAccel((t-79.3)/11.9,0.08)),feet,DEPTH_MID,true,"walk");
+  if(t<91.2) return P(lerp(930,-95,travelAccel((t-79.3)/11.9,0.067)),feet,DEPTH_MID,true,"walk");
   /* 画面外の間 (ま) */
   return P(-95,feet,DEPTH_MID,false,"walk",null,false,-95,true);
 }
@@ -836,6 +850,7 @@ var EXTRA_TEXT = {stars:"✦ ✦ ✦", sparkle:"✦ ✦", sleep:"Z z z", anger:"
 /* video elements: one per clip, only the active one plays
    (plus 0.3s crossfade overlap and the peek finger layer) */
 var vidEls = {}, curClip = null, prevClip = null, prevPose = null, fadeStart = 0;
+var curExtra = null, extraStart = 0;
 function initKaoruVideos(){
   var layer = $("kaoruLayer");
   Object.keys(CLIP_META).forEach(function(name){
@@ -894,7 +909,9 @@ function drawKaoru(t){
     playClip(vidEls[curClip], true);
     if(curClip === "peek") playClip($("kaoruFront"), true);
   }
-  var fade = clamp01((now-fadeStart)/0.3);
+  /* smoothstep crossfade: slow-in/out, in+out=1 stays complementary */
+  var fade = ease(clamp01((now-fadeStart)/0.3));
+  if(pose.extra !== curExtra){ curExtra = pose.extra; extraStart = now; }
   /* playback rate: walk/run follow ground speed (no foot slide) */
   var v = vidEls[curClip];
   if(curClip === "walk" || curClip === "run"){
@@ -949,8 +966,13 @@ function drawKaoru(t){
     txt = ["Z","Z z","Z z z"][Math.floor(t/900)%3];
   }
   ex.textContent = txt;
+  /* Secondary Action: 70ms after the main action, 200ms fade-in
+     while rising 6px, so the mark follows the motion */
+  var exFade = pose.extra ? ease(clamp01((now-extraStart-0.07)/0.2)) : 0;
+  ex.style.opacity = exFade;
   ex.style.left = (pose.cx+70*pose.s)+"px";
-  ex.style.top = (placed.feetY-placed.dispH*(pose.clip==="sleep"?0.55:0.92))+"px";
+  ex.style.top = (placed.feetY-placed.dispH*(pose.clip==="sleep"?0.55:0.92)
+    +(1-exFade)*6)+"px";
 }
 initKaoruVideos();
 
