@@ -113,6 +113,10 @@
     -webkit-box-orient:vertical; overflow:hidden; }
   .newsMain .newsDetail:empty { display:none; }
   .newsMain .newsMeta { display:block; font-size:36px; color:#93a1b3; }
+  .newsMain .chip, .newsMain .headline, .newsMain .newsDetail,
+  .newsMain .newsMeta { flex:none; }
+  .newsBubble .newsDetail, .newsBubble .newsMeta,
+  .newsBubble .newsProgress { display:none !important; }
   .newsMain .newsProgress { display:block; position:absolute; left:0;
     bottom:0; height:10px; width:100%; background:rgba(255,255,255,.12); }
   .newsMain .newsProgress i { display:block; height:100%; width:0;
@@ -223,7 +227,7 @@
   body.tv #screenTitle.warn { font-size:34px; }
   body.tv #examCountdown { font-size:28px; margin:0 auto; padding:5px 20px; }
   body.tv #weatherSummary { font-size:31px; }
-  body.tv #screens { width:1920px; top:104px; height:716px; }
+  body.tv #screens { width:1920px; top:104px; height:694px; }
   body.tv .screen { padding:8px 12px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
@@ -237,17 +241,17 @@
   body.tv .newsMain, body.tv .newsBubble { flex:1; min-height:0; width:100%;
     flex-direction:row; align-items:center; justify-content:flex-start;
     gap:18px; padding:8px 22px; border-radius:24px; border-left-width:12px; }
-  body.tv .newsMain { flex:2.1; background:rgba(52,74,104,.92);
+  body.tv .newsMain { flex:2.5; background:rgba(52,74,104,.92);
     border-color:rgba(255,214,92,.55); flex-direction:column;
     align-items:flex-start; justify-content:center; gap:7px;
     padding:12px 22px 18px; }
-  body.tv .newsMain .newsDetail { font-size:23px; line-height:1.35;
-    padding-top:8px; -webkit-line-clamp:2; }
-  body.tv .newsMain .newsMeta { font-size:20px; }
+  body.tv .newsMain .newsDetail { font-size:21px; line-height:1.3;
+    padding-top:6px; -webkit-line-clamp:1; }
+  body.tv .newsMain .newsMeta { font-size:19px; line-height:1.2; }
   body.tv .newsMain .newsProgress { height:5px; }
   body.tv .newsMain .chip, body.tv .newsBubble .chip { flex:none;
     min-width:118px; text-align:center; font-size:30px; padding:5px 6px; }
-  body.tv .newsMain .headline { font-size:34px; line-height:1.18;
+  body.tv .newsMain .headline { font-size:32px; line-height:1.15;
     -webkit-line-clamp:2; }
   body.tv .newsBubble .headline { font-size:30px; line-height:1.18;
     -webkit-line-clamp:2; }
@@ -258,8 +262,8 @@
   body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
   body.tv .graphCard canvas { height:238px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:12px; bottom:30px;
-    width:1896px; height:214px; margin:0; gap:12px; z-index:35; }
+  body.tv #weekRow { position:absolute; left:12px; bottom:52px;
+    width:1896px; height:200px; margin:0; gap:12px; z-index:35; }
   body.tv .dayCard { padding:8px 4px 10px; border-radius:20px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
@@ -276,10 +280,10 @@
   body.tv[data-screen="rain"] #ytBox { display:none; }
   body.tv #dots { width:1920px; bottom:10px; }
   body.tv #updated { left:24px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
-  body.tv #tap { right:500px; top:auto; bottom:6px; font-size:18px; }
-  body.tv #voiceCredit { right:36px; bottom:8px; font-size:16px; line-height:1.2; }
-  body.tv #ytBox { left:12px; top:112px; width:1276px; height:718px; }
-  body.tv #ytBox video { width:1276px; height:718px; }
+  body.tv #tap { right:560px; top:auto; bottom:8px; font-size:18px; }
+  body.tv #voiceCredit { right:36px; bottom:6px; font-size:16px; line-height:1.2; }
+  body.tv #ytBox { left:12px; top:112px; width:1276px; height:694px; }
+  body.tv #ytBox video { width:1276px; height:694px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -315,7 +319,7 @@
      with PAGE_VERSION/config version. */
   #patchMark { position:absolute; right:72px; bottom:36px; z-index:70;
     font-size:18px; color:rgba(201,210,220,.45); }
-  body.tv #patchMark { right:36px; bottom:30px; font-size:15px; }
+  body.tv #patchMark { right:36px; bottom:28px; font-size:15px; }
 </style>
 </head>
 <body>
@@ -365,7 +369,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.1.0</div>
+  <div id="patchMark">Version 1.1.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -380,7 +384,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ay";
+var PAGE_VERSION = "20261229az";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -540,7 +544,11 @@ if(TV){
         hls = new Hls({capLevelToPlayerSize:true, startLevel:0,
           enableWorker:false, liveSyncDurationCount:3,
           manifestLoadingMaxRetry:4, levelLoadingMaxRetry:4,
-          fragLoadingMaxRetry:6, backBufferLength:30});
+          fragLoadingMaxRetry:6, backBufferLength:30,
+          xhrSetup:function(xhr){ xhr.withCredentials = false; },
+          fetchSetup:function(ctx, init){
+            init = init || {}; init.credentials = "omit";
+            return new Request(ctx.url, init); }});
         hls.loadSource(ch.src); hls.attachMedia(v);
         hls.on(Hls.Events.MANIFEST_PARSED, play);
         hls.on(Hls.Events.ERROR, function(ev, d){
@@ -548,7 +556,8 @@ if(TV){
           if(d.type === Hls.ErrorTypes.MEDIA_ERROR){
             try{ hls.recoverMediaError(); return; }catch(e){}
           }
-          setStatus("映像を再接続中… (" + (d.details || d.type) + ")");
+          setStatus("映像を再接続中… (" + (d.details || d.type) +
+            (d.response && d.response.code ? " " + d.response.code : "") + ")");
           scheduleRetry();
         });
       } else {
@@ -685,7 +694,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.1.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.1.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -10154,7 +10163,11 @@ if(!TV && !DUMMY && !isStandaloneFS()){
 }
 /* Service worker: enables home-screen install (fullscreen launch).
    Network-first so page updates are never stuck in cache. */
-if("serviceWorker" in navigator && location.protocol === "https:" && !DUMMY){
+if(TV && "serviceWorker" in navigator){
+  navigator.serviceWorker.getRegistrations().then(function(regs){
+    regs.forEach(function(r){ r.unregister(); });
+  }).catch(function(){});
+} else if("serviceWorker" in navigator && location.protocol === "https:" && !DUMMY){
   navigator.serviceWorker.register("sw.js", {updateViaCache:"none"})
     .then(function(reg){ if(reg && reg.update) reg.update().catch(function(){}); })
     .catch(function(){});
