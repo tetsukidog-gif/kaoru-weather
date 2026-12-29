@@ -17,8 +17,16 @@
      once on load so Chrome collapses its toolbar (address bar),
      giving a near-fullscreen view without any tap. The stage is
      position:fixed, so content does not move. */
-  html.scrollHide, html.scrollHide body { overflow-x:hidden; overflow-y:auto; height:auto; }
-  #scrollSpacer { display:none; height:160px; }
+  /* The spacer MUST make the document taller than the viewport:
+     with only a 160px spacer the document was shorter than the
+     screen, so window.scrollTo() was a no-op and the toolbar
+     never collapsed (2026-12-29, real device). 100vh+320px
+     guarantees >=320px of scroll range whatever the toolbar
+     state; lvh where supported, vh fallback for old Chrome. */
+  html.scrollHide, html.scrollHide body { overflow-x:hidden; overflow-y:auto; height:auto;
+    min-height:calc(100vh + 320px); min-height:calc(100lvh + 320px); }
+  #scrollSpacer { display:none;
+    height:calc(100vh + 320px); height:calc(100lvh + 320px); }
   html.scrollHide #scrollSpacer { display:block; }
   #fit { position:fixed; left:50%; top:50%; width:2340px; height:1080px;
     transform-origin:center center; }
@@ -9540,14 +9548,56 @@ document.addEventListener("pointerdown", function(){
 document.addEventListener("pointerup", function(){
   if(pressTimer){ clearTimeout(pressTimer); pressTimer = null; }
 });
-/* Hide the browser toolbar without a tap (phone tab only). */
+/* Hide the browser toolbar without a tap (phone tab only).
+   Chrome Android collapses its top bar in response to downward
+   scroll movement; an instant scrollTo jump may be ignored, so
+   animate the scroll over ~700ms. Retry at several points after
+   load (layout/fonts settling, toolbar state changes) and when
+   returning to the tab. If the bar stays anyway, fit() already
+   scales the stage to innerHeight, so nothing is hidden under
+   it -- the display is just slightly smaller. */
 if(!TV && !DUMMY && !isStandaloneFS()){
   document.documentElement.classList.add("scrollHide");
-  var hideBar = function(){ try{ window.scrollTo(0, 160); }catch(e){} };
-  setTimeout(hideBar, 300); setTimeout(hideBar, 1200); setTimeout(hideBar, 3000);
+  try{ if("scrollRestoration" in history) history.scrollRestoration = "manual"; }catch(e){}
+  var hidingBar = false;
+  var hideBar = function(){
+    if(document.fullscreenElement || hidingBar) return;
+    var maxY = Math.max(0,
+      document.documentElement.scrollHeight - window.innerHeight);
+    var target = Math.min(maxY, 320);
+    if(target <= 0 || window.scrollY >= target - 2) return;
+    hidingBar = true;
+    var startY = window.scrollY, t0 = null;
+    var step = function(ts){
+      if(t0 === null) t0 = ts;
+      var p = Math.min(1, (ts - t0) / 700);
+      var e = 1 - Math.pow(1 - p, 3);
+      try{ window.scrollTo(0, startY + (target - startY) * e); }catch(err){}
+      if(p < 1) requestAnimationFrame(step);
+      else hidingBar = false;
+    };
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(hideBar);
+  addEventListener("load", hideBar);
+  if(document.fonts && document.fonts.ready)
+    document.fonts.ready.then(hideBar).catch(function(){});
+  [100, 400, 900, 1800, 3500, 6000].forEach(function(ms){
+    setTimeout(hideBar, ms);
+  });
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState === "visible") setTimeout(hideBar, 300);
+  });
+  addEventListener("orientationchange", function(){
+    setTimeout(hideBar, 600);
+  });
   document.addEventListener("fullscreenchange", function(){
     if(document.fullscreenElement)
       document.documentElement.classList.remove("scrollHide");
+    else{
+      document.documentElement.classList.add("scrollHide");
+      setTimeout(hideBar, 400);
+    }
   });
 }
 /* Service worker: enables home-screen install (fullscreen launch).
