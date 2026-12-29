@@ -271,8 +271,10 @@
   #voiceCredit { position:absolute; right:72px; bottom:6px; z-index:70;
     font-size:20px; color:rgba(201,210,220,.5); }
   /* Version label (2026-12-29 Tetsuki): small, bottom-right above
-     the credit. Bump the number on EVERY update (1.0 -> 1.1 -> ...)
-     together with PAGE_VERSION/config version. */
+     the credit. SemVer MAJOR.MINOR.PATCH: PATCH for small fixes
+     (1.0.5 -> 1.0.6), MINOR for new features (1.1.0), MAJOR for
+     fundamental changes (2.0.0). Bump on EVERY update together
+     with PAGE_VERSION/config version. */
   #patchMark { position:absolute; right:72px; bottom:36px; z-index:70;
     font-size:18px; color:rgba(201,210,220,.45); }
   body.tv #patchMark { right:72px; bottom:32px; font-size:15px; }
@@ -325,7 +327,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.6</div>
+  <div id="patchMark">Version 1.0.5</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -340,7 +342,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229au";
+var PAGE_VERSION = "20261229av";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
