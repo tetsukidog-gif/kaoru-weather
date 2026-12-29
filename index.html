@@ -9428,6 +9428,7 @@ function updateExamCountdown(){
 }
 /* 日数は毎日変わるので、四国めたんの事前生成素材を組み立てて読む。
    素材が無い場合のみ端末の speechSynthesis にフォールバック。 */
+var ANNOUNCE_RATE = 1.3; /* 声かけ・カウントダウン共通の早口再生速度 */
 var jaVoice = null;
 function pickJaVoice(){
   try{
@@ -9452,7 +9453,7 @@ function speakCountdownFallback(c){
     speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(c.speech);
     u.voice = jaVoice; u.lang = jaVoice.lang || "ja-JP";
-    u.rate = 0.98; u.pitch = 1.05; u.volume = 0.9;
+    u.rate = 0.98 * ANNOUNCE_RATE; u.pitch = 1.05; u.volume = 0.9;
     speechSynthesis.speak(u);
   }catch(e){}
 }
@@ -9469,6 +9470,7 @@ function speakCountdown(){
     if(idx >= pieces.length) return;
     try{
       countdownAudio = new Audio(COUNTDOWN_SRCS[pieces[idx++]]);
+      countdownAudio.playbackRate = ANNOUNCE_RATE;
       countdownAudio.volume = 0.9;
       countdownAudio.addEventListener("ended", next);
       countdownAudio.addEventListener("error", function(){ speakCountdownFallback(c); });
@@ -9486,6 +9488,7 @@ function playChime(){
     if(!chimeAudio || chimeAudio.src !== src){
       chimeAudio = new Audio(src);
       chimeAudio.preload = "auto";
+      chimeAudio.playbackRate = ANNOUNCE_RATE;
       chimeAudio.volume = 0.85;
       /* mp3のあとにカウントダウンを続けて読む */
       chimeAudio.addEventListener("ended", function(){
@@ -9496,6 +9499,7 @@ function playChime(){
       });
     }
     chimeSpeakPending = true;
+    chimeAudio.playbackRate = ANNOUNCE_RATE;
     chimeAudio.pause();
     chimeAudio.currentTime = 0;
     var p = chimeAudio.play();
