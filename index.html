@@ -44,21 +44,41 @@
   .screen.offLeft  { transform:translateX(-2340px); opacity:0; }
   .screen.on       { transform:translateX(0); opacity:1; }
 
-  /* B1: news grid 4x2 (7 news + small radar) */
-  #newsGrid { display:grid; grid-template-columns:repeat(4,1fr);
-    grid-template-rows:repeat(2,1fr); gap:24px; height:100%; }
-  .newsCard { background:rgba(16,21,30,.72); border:2px solid rgba(255,255,255,.14);
-    border-left:14px solid #f0f3f7; border-radius:26px; padding:30px 34px;
+  /* B1: one big main bubble (Fukuyama first) + 6 chat bubbles.
+     Grid was hard to read (2026-12-29); small radar removed,
+     rain radar still shows big on the B3 interrupt screen. */
+  #newsGrid { display:grid; grid-template-columns:1020px 1fr; gap:36px;
+    height:100%; }
+  .newsMain { position:relative; display:flex; flex-direction:column;
+    justify-content:center; gap:40px; padding:56px 60px;
+    background:rgba(28,36,50,.88); border:3px solid rgba(255,255,255,.2);
+    border-left:20px solid #f0f3f7; border-radius:44px; overflow:hidden; }
+  .newsMain .chip { align-self:flex-start; font-size:50px; font-weight:700;
+    color:#10151e; border-radius:999px; padding:10px 40px; }
+  .newsMain .headline { font-size:88px; line-height:1.38; font-weight:700;
+    display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical;
     overflow:hidden; }
-  .newsCard .chip { display:inline-block; font-size:36px; font-weight:700;
-    color:#10151e; border-radius:999px; padding:4px 26px; margin-bottom:22px; }
-  .newsCard .headline { font-size:52px; line-height:1.38; font-weight:600;
-    display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical;
-    overflow:hidden; }
-  .newsCard.empty .headline { color:#7d8794; }
-  #radarCell { border-radius:26px; overflow:hidden; position:relative;
-    border:2px solid rgba(255,255,255,.18); background:#181c22; }
-  #radarSmall { width:100%; height:100%; display:block; }
+  .newsMain.empty .headline { color:#7d8794; }
+  #newsChat { display:flex; flex-direction:column; gap:14px; min-width:0; }
+  .newsBubble { position:relative; flex:1; width:94%;
+    display:flex; align-items:center; gap:24px; padding:10px 36px 10px 28px;
+    background:rgba(16,21,30,.78); border:2px solid rgba(255,255,255,.14);
+    border-radius:38px; overflow:hidden; }
+  .newsBubble.right { align-self:flex-end; border-bottom-right-radius:10px; }
+  .newsBubble.left  { align-self:flex-start; border-bottom-left-radius:10px; }
+  .newsBubble .chip { flex:none; min-width:150px; text-align:center;
+    font-size:38px; font-weight:700; color:#10151e; border-radius:999px;
+    padding:7px 8px; }
+  .newsBubble .headline { flex:1; min-width:0; font-size:50px; line-height:1.22;
+    font-weight:600; display:-webkit-box; -webkit-line-clamp:2;
+    -webkit-box-orient:vertical; overflow:hidden; }
+  .newsBubble.empty .headline { color:#7d8794; }
+  /* main headline rotates every 3s while the news screen shows */
+  @keyframes mainIn { from { opacity:0; transform:translateY(26px); }
+                      to   { opacity:1; transform:translateY(0); } }
+  .newsMain .chip, .newsMain .headline { animation:mainIn .45s ease; }
+  @keyframes bubbleIn { from { opacity:.35; } to { opacity:1; } }
+  .newsBubble { animation:bubbleIn .45s ease; }
 
   /* B2: weekly + graphs */
   #weekRow { display:grid; grid-template-columns:repeat(7,1fr); gap:22px;
@@ -1681,7 +1701,7 @@ var NEWS_QUERIES = [
 ];
 var CAT_COLORS = {"福山":"#ffb35c","新店":"#ff8fb3","広島":"#7fd4ff",
   "岡山":"#9fe870","全国":"#f0f3f7","ワールド":"#c3a6ff","ネット":"#5ce8d5"};
-/* B1 grid order (preview B): radar cell is the 8th */
+/* B1 list order: local categories first (pattern A1) */
 var GRID_ORDER = ["福山","広島","新店","全国","ネット","岡山","ワールド"];
 var NEAR = ["福山","尾道","府中","笠岡","井原","神辺","松永","鞆","沼隈","新市","駅家","芦田","里庄","矢掛"];
 var OPEN_WORDS = ["オープン","開店","開業","グランドオープン","リニューアル"];
@@ -1753,19 +1773,53 @@ function renderNews(byCat){
     }
     cards.push(c || {cat:cat, title:"ニュース取得中…", empty:true});
   });
-  var html = cards.map(function(c){
+  newsCards = cards;
+  /* main starts at Fukuyama, else first available headline,
+     then rotates through all 7 every 3s (see timer below) */
+  newsMainIdx = 0;
+  for(var m=0;m<cards.length;m++){
+    if(cards[m].cat==="福山" && !cards[m].empty){ newsMainIdx = m; break; }
+    if(!cards[m].empty && cards[newsMainIdx].empty) newsMainIdx = m;
+  }
+  newsStartIdx = newsMainIdx;
+  renderNewsLayout();
+  noteUpdate("news", cards.map(function(c){ return c.cat+c.title; }).join("\n"));
+}
+var newsCards = [], newsMainIdx = 0, newsStartIdx = 0, newsTimer = null;
+function renderNewsLayout(){
+  if(!newsCards.length) return;
+  function bubble(c, cls){
     var col = CAT_COLORS[c.cat] || "#f0f3f7";
-    return '<div class="newsCard'+(c.empty?" empty":"")+
+    return '<div class="'+cls+(c.empty?" empty":"")+
       '" style="border-left-color:'+col+'">'+
       '<span class="chip" style="background:'+col+'">'+esc(c.cat)+'</span>'+
       '<div class="headline">'+esc(c.title)+'</div></div>';
-  }).join("");
-  html += '<div id="radarCell"><canvas id="radarSmall" width="760" height="560">'+
-          '</canvas></div>';
-  $("newsGrid").innerHTML = html;
-  drawRadar();
-  noteUpdate("news", cards.map(function(c){ return c.cat+c.title; }).join("\n"));
+  }
+  /* chat bubbles follow the main in rotation order */
+  var rest = [];
+  for(var i=1;i<newsCards.length;i++)
+    rest.push(newsCards[(newsMainIdx+i) % newsCards.length]);
+  $("newsGrid").innerHTML =
+    bubble(newsCards[newsMainIdx], "newsMain") + '<div id="newsChat">' +
+    rest.map(function(c,i){
+      return bubble(c, "newsBubble " + (i%2 ? "right" : "left"));
+    }).join("") + '</div>';
 }
+/* 3s per main x 7 = 21s, matching the news screen duration.
+   Restarted on entering the news screen so the main cycle
+   (Fukuyama first) aligns with the 21s showing. */
+function startNewsRotation(){
+  clearInterval(newsTimer);
+  if(HOLD) return;
+  newsMainIdx = newsStartIdx;
+  renderNewsLayout();
+  newsTimer = setInterval(function(){
+    if(!newsCards.length) return;
+    newsMainIdx = (newsMainIdx + 1) % newsCards.length;
+    renderNewsLayout();
+  }, 3000);
+}
+function stopNewsRotation(){ clearInterval(newsTimer); newsTimer = null; }
 function fetchNews(){
   if(DUMMY){
     renderNews({
@@ -1798,11 +1852,13 @@ try{
 }catch(e){}
 
 /* ---------- screen rotation (pattern B) ----------
-   Normal: B1 news <-> B2 weekly/graph, slide, 15s each.
+   Normal: B1 news (21s: main headline rotates 3s x 7)
+   <-> B2 weekly/graph (15s), slide.
    Rain approaching: B3 interrupt for 45s, then back to the
    screen that was showing; at most one interrupt per 30 min
    so news is not hidden for hours while it keeps raining. */
-var SCREEN_MS = 15000, INTERRUPT_MS = 45000, INTERRUPT_COOLDOWN_MS = 30*60000;
+var SCREEN_MS = [21000, 15000], INTERRUPT_MS = 45000,
+    INTERRUPT_COOLDOWN_MS = 30*60000;
 var curScreen = 0; /* 0 news, 1 week, 2 rain */
 var resumeScreen = 0, rotateTimer = null, lastInterruptAt = 0;
 var TITLES = ["ニュース","週間と気温","⚠ 雨が近づいています"];
@@ -1814,6 +1870,7 @@ function showScreen(idx, fromRight){
       (i<idx || !fromRight) ? "offLeft" : "offRight");
   });
   curScreen = idx;
+  if(idx===0) startNewsRotation(); else stopNewsRotation();
   var title = $("screenTitle");
   title.textContent = TITLES[idx];
   title.className = idx===2 ? "warn" : "";
@@ -1832,7 +1889,7 @@ function scheduleRotate(){
       showScreen(curScreen===0 ? 1 : 0, curScreen===0);
       scheduleRotate();
     }
-  }, curScreen===2 ? INTERRUPT_MS : SCREEN_MS);
+  }, curScreen===2 ? INTERRUPT_MS : SCREEN_MS[curScreen]);
 }
 function maybeInterrupt(info){
   if(!info || HOLD || FORCE_SCREEN) return;
