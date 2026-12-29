@@ -380,7 +380,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.1.5</div>
+  <div id="patchMark">Version 1.1.6</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -395,7 +395,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bd";
+var PAGE_VERSION = "20261229be";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -811,7 +811,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.1.5 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.1.6 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -8983,7 +8983,7 @@ var ANNOUNCE_RATE = 1.15; /* 声かけ・カウントダウン共通の早口再
 /* ゆうりへのメッセージ音量は従来の4分の1 (2026-12-29):
    声かけ 0.85->0.2125、カウントダウン 0.9->0.225。
    雨1時間前の大音量アラートは別 (volume 1.0)。 */
-var CHIME_VOLUME = 0.2125, COUNTDOWN_VOLUME = 0.225;
+var CHIME_VOLUME = 0.10625, COUNTDOWN_VOLUME = 0.1125; /* さらに半分 (2026-12-29 ささやき音大きい) */
 /* TV video sound: muted autoplay; a click turns it on at 0.5.
    While an announcement plays, duck it to 0.08 so the voice
    stays clear, then restore. Phone mode has no video. */
