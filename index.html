@@ -384,7 +384,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.4.1</div>
+  <div id="patchMark">Version 1.4.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -399,7 +399,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bi";
+var PAGE_VERSION = "20261229bj";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -822,7 +822,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.4.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.4.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -11336,11 +11336,29 @@ function relTime(pub){
   if(m<60*24) return Math.round(m/60)+"時間前";
   return Math.round(m/1440)+"日前";
 }
-function fetchCategory(cat, q){
+function pubTime(pub){
+  if(!pub) return 0;
+  var t = Date.parse(String(pub).replace(" ","T") +
+    (/Z|[+-]\d\d:?\d\d$/.test(pub) ? "" : "Z"));
+  return isNaN(t) ? (Date.parse(pub) || 0) : t;
+}
+function fetchCategory(cat, q, retry){
   var topic = cat==="全国" ? "NATION" : cat==="ワールド" ? "WORLD" : null;
+  /* Cache-bust so rss2json/Google do not serve a stale copy;
+     "latest news" request 2026-12-29. */
   var url = "https://api.rss2json.com/v1/api.json?rss_url="+
-    encodeURIComponent(rssUrl(q, topic));
-  return fetch(url).then(function(r){ return r.json(); }).then(function(d){
+    encodeURIComponent(rssUrl(q, topic)) + "&t=" + Date.now();
+  return fetch(url).then(function(r){
+    /* rss2json free tier rate-limits (429) when phone+TV fetch
+       8 categories in parallel; whole categories (e.g. 炎上)
+       silently vanished and old cache stayed (2026-12-29).
+       Wait and retry once. */
+    if(r.status===429 && !retry)
+      return new Promise(function(res){
+        setTimeout(function(){ res(fetchCategory(cat, q, true)); }, 20000);
+      });
+    return r.json();
+  }).then(function(d){
     var out = [];
     (d.items||[]).forEach(function(it){
       var t = cleanTitle(it.title);
@@ -11354,6 +11372,15 @@ function fetchCategory(cat, q){
       } else if(usable(t, (cat==="ネット"||cat==="炎上") ? 52 : 40) &&
                 !isWeatherForecast(t)) out.push(item);
     });
+    /* Google News order is relevance, not recency: the first
+       item could be a day older than later ones. Sort newest
+       first and drop stale items (新店 keeps 30 days). */
+    var maxAge = (cat==="新店" ? 30 : 2) * 24*3600*1000;
+    out = out.filter(function(it){
+      var t = pubTime(it.pub);
+      return !t || Date.now()-t <= maxAge;
+    });
+    out.sort(function(a,b){ return pubTime(b.pub)-pubTime(a.pub); });
     return out.slice(0,8);
   }).catch(function(){ return []; });
 }
@@ -11545,8 +11572,19 @@ function fetchNews(){
         "公開初日から長い列ができ、母子そろって元気な姿を見せました。")});
     return;
   }
-  var jobs = NEWS_QUERIES.map(function(cq){ return fetchCategory(cq[0], cq[1]); });
-  Promise.all(jobs).then(function(raw){
+  /* Stagger category fetches 1.2s apart (phone+TV together
+     otherwise trip rss2json 429 and categories go missing). */
+  var raw = [];
+  var chain = Promise.resolve();
+  NEWS_QUERIES.forEach(function(cq){
+    chain = chain.then(function(){
+      return fetchCategory(cq[0], cq[1]).then(function(items){
+        raw.push(items);
+        return new Promise(function(res){ setTimeout(res, 1200); });
+      });
+    });
+  });
+  chain.then(function(){
     var byCat = {}, total = 0;
     NEWS_QUERIES.forEach(function(cq,i){ byCat[cq[0]] = raw[i]; total += raw[i].length; });
     if(total >= 4){
@@ -11733,7 +11771,7 @@ setInterval(tickClock, 250);
 setInterval(applyPeriod, 60000);
 setInterval(fetchWeather, 10*60000);
 setInterval(fetchRadar, 5*60000);
-setInterval(fetchNews, 35*60000);
+setInterval(fetchNews, 15*60000);
 setInterval(function(){ /* redraw graphs so the now-marker moves */
   if(state.hourly){
     var rows = todayHourly(state.hourly);
