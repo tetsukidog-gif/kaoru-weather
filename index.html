@@ -8448,6 +8448,27 @@ function updateExamCountdown(){
 /* 日数は毎日変わるので、四国めたんの事前生成素材を組み立てて読む。
    素材が無い場合のみ端末の speechSynthesis にフォールバック。 */
 var ANNOUNCE_RATE = 1.3; /* 声かけ・カウントダウン共通の早口再生速度 */
+/* TV video sound: muted autoplay; a click turns it on at 0.5.
+   While an announcement plays, duck it to 0.08 so the voice
+   stays clear, then restore. Phone mode has no video. */
+var TV_VIDEO_VOLUME = 0.5, TV_VIDEO_DUCK = 0.08;
+var tvSoundOn = false, tvDucked = false;
+function tvVideoEl(){ return TV ? document.getElementById("tvVideo") : null; }
+function applyTvVideoVolume(){
+  var v = tvVideoEl(); if(!v) return;
+  v.volume = tvDucked ? TV_VIDEO_DUCK : TV_VIDEO_VOLUME;
+  v.muted = !tvSoundOn;
+}
+function enableTvVideoSound(){
+  if(!TV) return;
+  tvSoundOn = true; applyTvVideoVolume();
+  var v = tvVideoEl();
+  if(v && v.paused){ var pr = v.play(); if(pr) pr.catch(function(){}); }
+}
+function duckTvVideo(on){
+  if(!TV) return;
+  tvDucked = !!on; applyTvVideoVolume();
+}
 var jaVoice = null;
 function pickJaVoice(){
   try{
@@ -8473,6 +8494,9 @@ function speakCountdownFallback(c){
     var u = new SpeechSynthesisUtterance(c.speech);
     u.voice = jaVoice; u.lang = jaVoice.lang || "ja-JP";
     u.rate = 0.98 * ANNOUNCE_RATE; u.pitch = 1.05; u.volume = 0.9;
+    duckTvVideo(true);
+    u.onend = function(){ duckTvVideo(false); };
+    u.onerror = function(){ duckTvVideo(false); };
     speechSynthesis.speak(u);
   }catch(e){}
 }
@@ -8484,9 +8508,10 @@ function speakCountdown(){
   for(var i=0;i<pieces.length;i++)
     if(!COUNTDOWN_SRCS[pieces[i]]){ speakCountdownFallback(c); return; }
   if(!pieces.length){ speakCountdownFallback(c); return; }
+  duckTvVideo(true);
   var idx = 0;
   var next = function(){
-    if(idx >= pieces.length) return;
+    if(idx >= pieces.length){ duckTvVideo(false); return; }
     try{
       countdownAudio = new Audio(COUNTDOWN_SRCS[pieces[idx++]]);
       countdownAudio.playbackRate = ANNOUNCE_RATE;
@@ -8512,12 +8537,14 @@ function playChime(){
       /* mp3のあとにカウントダウンを続けて読む */
       chimeAudio.addEventListener("ended", function(){
         if(chimeSpeakPending){ chimeSpeakPending = false; speakCountdown(); }
+        else duckTvVideo(false);
       });
       chimeAudio.addEventListener("error", function(){
-        chimeSpeakPending = false;
+        chimeSpeakPending = false; duckTvVideo(false);
       });
     }
     chimeSpeakPending = true;
+    duckTvVideo(true);
     chimeAudio.playbackRate = ANNOUNCE_RATE;
     chimeAudio.pause();
     chimeAudio.currentTime = 0;
@@ -8525,10 +8552,10 @@ function playChime(){
     if(p && p.then) p.then(function(){
       audioUnlocked = true; updateTapHint();
     }).catch(function(){
-      chimeSpeakPending = false;
+      chimeSpeakPending = false; duckTvVideo(false);
       if(!audioUnlocked) updateTapHint(true);
     });
-  }catch(e){ chimeSpeakPending = false; }
+  }catch(e){ chimeSpeakPending = false; duckTvVideo(false); }
 }
 function maybeChime(){
   if(DUMMY || isQuietHours()) return;
@@ -8596,6 +8623,7 @@ function unlockAudio(){
   var first = !audioUnlocked;
   var start = function(){
     audioUnlocked = true;
+    enableTvVideoSound();
     if(first && !chimeConfirmPlayed){
       chimeConfirmPlayed = true;
       if(!DUMMY && !isQuietHours()){ lastChimeAt = Date.now(); playChime(); }
