@@ -83,7 +83,7 @@
   body[data-screen="rain"] #weatherSummary { font-size:36px; }
 
   /* screens: slide transition */
-  #screens { position:absolute; left:0; top:118px; width:2340px; height:760px;
+  #screens { position:absolute; left:0; top:118px; width:2340px; height:892px;
     overflow:hidden; z-index:10; }
   .screen { position:absolute; inset:0; padding:14px 48px 10px;
     transition:transform .65s cubic-bezier(.45,.05,.25,1), opacity .65s ease;
@@ -153,7 +153,7 @@
 
   /* B2: weekly + graphs */
   #weekRow { display:grid; grid-template-columns:repeat(7,1fr); gap:22px;
-    height:336px; margin-bottom:20px; }
+    height:392px; margin-bottom:20px; }
   /* Explicit line-heights + flex spacing: with default (normal)
      line-height the five rows summed past the 400px card and the
      rain % row was clipped at the bottom (2026-12-29 photo). */
@@ -169,11 +169,11 @@
   .dayCard .wtemp { font-size:50px; line-height:1.15; font-weight:700; white-space:nowrap; }
   .dayCard .wtemp .hi { color:#ffb35c; } .dayCard .wtemp .lo { color:#7fd4ff; }
   .dayCard .wrain { font-size:38px; line-height:1.15; color:#5cb8e8; }
-  #graphRow { display:grid; grid-template-columns:1460px 1fr; gap:24px; height:380px; }
+  #graphRow { display:grid; grid-template-columns:1460px 1fr; gap:24px; height:448px; }
   .graphCard { background:rgba(16,21,30,.72); border:2px solid rgba(255,255,255,.13);
     border-radius:26px; padding:22px 30px; }
   .graphCard h3 { font-size:42px; color:#c9d2dc; font-weight:600; margin-bottom:6px; }
-  .graphCard canvas { width:100%; height:288px; display:block; }
+  .graphCard canvas { width:100%; height:340px; display:block; }
 
   /* B3: rain interrupt */
   #rainLayout { display:grid; grid-template-columns:1520px 1fr; gap:28px; height:100%; }
@@ -197,21 +197,16 @@
   .dot.warnDot.show { display:block; width:64px; }
 
   /* Kaoru motion layer (2026-12-29, Tetsuki: "koko ni kaoru wo
-     ugokashite"). Phone: screens shrank 892->760px to reserve a
-     bottom lane (y878..1080) so she walks under the news/week
-     cards instead of over their text; only the top of her head
-     crosses the card bottoms. TV: she walks along the bottom edge
-     of the programme video (no text there), never over the
-     right news column or the weekly band. Above screens, below
-     header/dots/version, never blocks taps. */
+     ugokashite"; revised same evening: "kaoru you no space wa
+     tsukuranakute ii, kabureba ii" - no dedicated lane, cards
+     keep full height and she walks OVER them, bigger and clearly
+     visible; hiding/peeking in an empty strip looked wrong).
+     TV likewise crosses video/news/weekly band. Rain warning
+     screen: she steps aside so the warning is never hidden.
+     Below header/dots/version, never blocks taps. */
   #kaoruLayer { position:absolute; inset:0; z-index:30; pointer-events:none;
     transition:opacity .4s ease; }
   body.tv #kaoruLayer { z-index:60; } /* above #ytBox (55) */
-  #kaoruLayer::before { content:""; position:absolute; left:0; right:0;
-    bottom:0; height:202px;
-    background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(0,0,0,.18));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.10); }
-  body.tv #kaoruLayer::before { display:none; }
   .kaoruVid { position:absolute; z-index:2; transform-origin:0 0;
     will-change:transform,opacity; pointer-events:none; }
   #kaoruShadow { position:absolute; z-index:1; width:150px; height:22px;
@@ -225,7 +220,7 @@
       linear-gradient(90deg,rgba(255,255,255,.35) 0 10px,transparent 10px
         calc(100% - 10px),rgba(255,255,255,.35) calc(100% - 10px))
         bottom/100% 72px no-repeat; }
-  #kaoruExtra { position:absolute; z-index:3; font-size:46px; font-weight:700;
+  #kaoruExtra { position:absolute; z-index:3; font-size:58px; font-weight:700;
     color:#fff3c4; text-shadow:0 2px 8px rgba(0,0,0,.6);
     transform:translate(-50%,-100%); white-space:nowrap; }
 
@@ -553,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.8.2</div>
+  <div id="patchMark">Version 1.8.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -568,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229br";
+var PAGE_VERSION = "20261229bs";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -991,7 +986,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.8.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.8.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12807,14 +12802,11 @@ function checkRadarRain(){
    Reuses the video-generated clips from the previous production
    page (walk/wave/ride=座って足振り/polish/sleep/trip/run/peek,
    VP9 alpha WebM data URIs, size-normalized 2026-12-29: standing
-   height ~265 design px at BASE_H=265 there). Here BASE_H=190 so
-   she fits the reserved bottom lane on the phone and the video
-   bottom edge on TV without covering text. Enlarged
-   2026-12-29 (too small in TV/phone photos): TV 270px standing
-   on the video bottom edge, phone 210px in the bottom lane.
-   Choreography is a
+   height ~265 design px at BASE_H=265 there). Here BASE_H=340
+   on both, walking over the cards/video with no dedicated
+   lane (Tetsuki 2026-12-29 evening). Choreography is a
    segment list; travel durations come from distance/speed so the
-   TV lane (video width) and phone lane (full width) both keep
+   TV and phone full-width lanes both keep
    natural foot speed, and walk/run playbackRate follows ground
    speed (no foot slide, as before). Clips load lazily on first
    use (next clip prefetched 2s ahead) so the 1.4MB of data URIs
@@ -12823,10 +12815,13 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
 (function(){
   var layer = $("kaoruLayer");
   if(!layer) return;
-  var BASE_H = TV ? 270 : 210;
-  var GROUND = TV ? 806 : 1066;       /* feet line, design px */
-  var LANE_X = TV ? 36 : 0;
-  var LANE_W = TV ? 1240 : 2340;
+  var BASE_H = 340;                   /* standing height, design px */
+  var GROUND = TV ? 1028 : 1066;      /* feet line, design px */
+  var LANE_X = 0;
+  var LANE_W = TV ? 1920 : 2340;
+  var WS = 150, RS = 390;             /* walk/run ground speed px/s,
+                                         scaled with BASE_H (was 92/240
+                                         at 210px) so feet do not slide */
   var META = {
     walk:  {cw:574, ch:1123, ax:269,  ay:1112, unit:1050, loop:true,  shadow:142},
     wave:  {cw:460, ch:1110, ax:249,  ay:1097, unit:1044, loop:false, shadow:141},
@@ -12855,20 +12850,20 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
       dur: speed ? Math.abs(x1-x0)/speed : dur};
   }
   var SEGS = [
-    seg("walk", -90, X(.16), 92, 0, false),
+    seg("walk", -120, X(.16), WS, 0, false),
     seg("wave", X(.16), X(.16), 0, 4.0, false),
-    seg("walk", X(.16), X(.46), 92, 0, false),
+    seg("walk", X(.16), X(.46), WS, 0, false),
     seg("polish", X(.46), X(.46), 0, 7.0, false, 0, "sparkle"),
-    seg("run", X(.46), X(.78), 240, 0, false),
+    seg("run", X(.46), X(.78), RS, 0, false),
     seg("trip", X(.78), X(.78), 0, 10.0, false),
-    seg("walk", X(.78), X(.58), 92, 0, true),
+    seg("walk", X(.78), X(.58), WS, 0, true),
     seg("sleep", X(.58), X(.58), 0, 12.6, false, 0, "sleep"),
-    seg("walk", X(.58), X(.34), 92, 0, true),
+    seg("walk", X(.58), X(.34), WS, 0, true),
     seg("ride", X(.34), X(.34), 0, 6.0, false, -82),
-    seg("walk", X(.34), X(.045), 92, 0, true),
-    seg("peek", X(.045), X(.045), 0, 5.0, false),
-    seg("walk", X(.045), -90, 92, 0, true),
-    seg("walk", -90, -90, 0, 3.0, false, 0, null, true)
+    seg("walk", X(.34), X(.14), WS, 0, true),
+    seg("wave", X(.14), X(.14), 0, 4.0, true),
+    seg("walk", X(.14), -120, WS, 0, true),
+    seg("walk", -120, -120, 0, 3.0, false, 0, null, true)
   ];
   var LOOP_T = 0;
   SEGS.forEach(function(g){ LOOP_T += g.dur; });
@@ -12944,10 +12939,9 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
   var startAt = performance.now();
   function draw(nowMs){
     requestAnimationFrame(draw);
-    /* TV rain interrupt: video is hidden and the radar/warning
-       must stay unmissable, so kaoru steps aside there. On the
-       phone she stays in her lane under the rain cards. */
-    var aside = TV && typeof curScreen !== "undefined" && curScreen === 2;
+    /* Rain interrupt: radar/warning must stay unmissable, so
+       kaoru steps aside on both phone and TV there. */
+    var aside = typeof curScreen !== "undefined" && curScreen === 2;
     layer.style.opacity = aside ? "0" : "1";
     if(aside){
       if(cur && els[cur] && !els[cur].paused) els[cur].pause();
@@ -12968,7 +12962,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     if(cur==="walk" || cur==="run"){
       var dt = 0.05;
       var vel = Math.abs(poseAt(now+dt).x - poseAt(now-dt).x)/(2*dt);
-      var rate = cur==="walk" ? vel/73 : vel*0.75/125;
+      var rate = cur==="walk" ? vel/(73*BASE_H/210)
+        : vel*0.75/(125*BASE_H/210);
       v.playbackRate = Math.max(0.2, Math.min(1.6, rate));
       if(pose.hidden){ if(!v.paused) v.pause(); }
       else if(v.paused) playClip(v, false);
@@ -12990,6 +12985,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     sh.style.width = (META[pose.clip].shadow*BASE_H/265*(pose.sm||1))+"px";
     sh.style.opacity = pose.hidden ? 0 : 0.8;
     var bench = $("kaoruBench");
+    bench.style.width = BASE_H+"px";
+    bench.style.height = (84*BASE_H/210)+"px";
     bench.style.left = pose.x+"px";
     bench.style.top = (GROUND+pose.feetOff*BASE_H/190+4)+"px";
     bench.style.opacity = cur==="ride" ? fade : 0;
