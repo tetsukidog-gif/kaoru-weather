@@ -140,8 +140,13 @@
      Info-program layout (2026-12-29): YouTube big at centre-left
      (1280x720, video only, no label), info around it - header on
      top, news list / graphs in the right column, weekly weather
-     band along the bottom. fit() scales TV to 93% for overscan
-     safe area. Default (no param) stays 2340x1080 phone layout. */
+     band along the bottom. fit() scales TV to 88% for overscan
+     safe area (93% still clipped left/right/bottom on the real
+     TV, 2026-12-29 photo). #fit must also shrink to the 1920
+     design width, otherwise the 2340-wide phone stage centres
+     the TV content off to the left and pushes the credit off
+     the right edge. Default (no param) stays 2340x1080. */
+  body.tv #fit { width:1920px; }
   body.tv #header { width:1920px; height:104px; padding:0 36px; }
   body.tv #dateClock { font-size:36px; }
   body.tv #clock { margin-left:20px; }
@@ -157,8 +162,11 @@
   /* right info column (x 1352..1884), YouTube occupies the left */
   body.tv #newsGrid { margin-left:1316px; display:flex; flex-direction:column;
     gap:12px; height:100%; }
-  body.tv #newsChat { flex:1; gap:12px; }
-  body.tv .newsMain, body.tv .newsBubble { flex:1; width:100%;
+  /* chat wrapper flattened: all 7 cards share the column height
+     (otherwise main takes 57% and the 6 bubbles crush/overflow,
+     top card half-hidden on the real TV, 2026-12-29 photo) */
+  body.tv #newsChat { display:contents; }
+  body.tv .newsMain, body.tv .newsBubble { flex:1; min-height:0; width:100%;
     flex-direction:row; align-items:center; justify-content:flex-start;
     gap:18px; padding:8px 22px; border-radius:24px; border-left-width:12px; }
   body.tv .newsMain { flex:1.35; background:rgba(52,74,104,.92);
@@ -195,11 +203,15 @@
   body.tv #dots { width:1920px; bottom:196px; }
   body.tv #updated { left:1352px; bottom:196px; font-size:24px; }
   body.tv #tap { right:36px; bottom:196px; font-size:24px; }
+  body.tv #voiceCredit { right:36px; bottom:10px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
-     Monterey Bay Aquarium official Live Sea Otter Cam (24h,
-     embeddable per oEmbed). Video only, no label. Muted autoplay;
-     click for sound, so it never clashes with the voice chime. */
+     FNN Prime Online official Shibuya Scramble Crossing live cam
+     (24h, embeddable per oEmbed 200). Replaced the sea otter cam
+     the same day: "no change in it, find another" - the crossing
+     moves constantly and runs on Japan time. Video only, no
+     label. Muted autoplay; click for sound, so it never clashes
+     with the voice chime. */
   #ytBox { position:absolute; left:36px; top:114px; width:1280px;
     height:720px; z-index:55; border-radius:16px; overflow:hidden;
     border:3px solid rgba(255,255,255,.3);
@@ -268,9 +280,9 @@ if(TV){
   var yt = document.createElement("div");
   yt.id = "ytBox";
   yt.innerHTML =
-    '<iframe src="https://www.youtube.com/embed/abbR-Ttd-cA' +
+    '<iframe src="https://www.youtube.com/embed/dfVK7ld38Ys' +
     '?autoplay=1&mute=1&playsinline=1&rel=0&controls=1" ' +
-    'title="Live Sea Otter Cam | Monterey Bay Aquarium" ' +
+    'title="Shibuya Scramble Crossing Live Cam | FNN" ' +
     'allow="accelerometer; autoplay; encrypted-media; picture-in-picture" ' +
     'allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
   document.getElementById("shift").appendChild(yt);
@@ -297,8 +309,10 @@ function periodOf(h){ if(h>=22||h<6) return "nightmode"; if(h<10) return "mornin
   if(h<16) return "day"; if(h<19) return "evening"; return "night"; }
 function fit(){
   var s = Math.min(innerWidth/DESIGN_W, innerHeight/1080);
-  if(TV) s *= 0.93; /* overscan safe area: TV edges get cut off */
-  $("fit").style.transform = "translate(-50%,-50%) scale("+s+")";
+  if(TV) s *= 0.88; /* overscan safe area: TV edges get cut off */
+  /* TV sits a touch high: bottom (weekly band) clipped first */
+  $("fit").style.transform =
+    "translate(-50%,"+(TV?"-52%":"-50%")+") scale("+s+")";
 }
 addEventListener("resize", fit); fit();
 function pad2(n){ return (n<10?"0":"")+n; }
