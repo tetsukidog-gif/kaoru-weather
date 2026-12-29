@@ -243,6 +243,9 @@
      unlock for the whole page), never on the YouTube player, so the
      video alone cannot go fullscreen (2026-12-29) */
   #ytShield { position:absolute; inset:0; z-index:2; }
+  #ytStatus { position:absolute; left:0; right:0; top:46%; z-index:1;
+    text-align:center; font-size:40px; color:rgba(255,255,255,.85);
+    pointer-events:none; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
   #voiceCredit { position:absolute; right:16px; bottom:6px; z-index:70;
@@ -301,7 +304,7 @@
   </div>
   <div id="tap">タップで全画面</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
-  <div id="testMark">更新テスト af</div>
+  <div id="testMark">更新テスト ag</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
 <script>
@@ -315,7 +318,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229af";
+var PAGE_VERSION = "20261229ag";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -392,6 +395,7 @@ if(TV){
     '<video id="tvVideo" autoplay muted playsinline ' +
     'disableRemotePlayback controlsList="nofullscreen noremoteplayback" ' +
     'title="テレビ映像"></video>' +
+    '<div id="ytStatus">映像を読み込み中…</div>' +
     '<div id="ytShield"></div>';
   (function(){
     var v = yt.querySelector("#tvVideo");
@@ -417,15 +421,22 @@ if(TV){
     var ROTATE_MS = 12*60000;
     var idx = 0, pinned = null, hls = null, hlsReady = false;
     var lastProgressAt = Date.now(), lastTime = 0, failures = 0;
+    var loadStartedAt = 0, retryTimer = null, statusEl =
+      yt.querySelector("#ytStatus");
+    function setStatus(t){ if(statusEl) statusEl.textContent = t; }
     function play(){ var pr = v.play(); if(pr) pr.catch(function(){}); }
     function load(i){
       idx = ((i % CHANNELS.length) + CHANNELS.length) % CHANNELS.length;
       var ch = CHANNELS[idx];
       v.title = ch.name;
+      loadStartedAt = Date.now();
       lastProgressAt = Date.now(); lastTime = 0;
+      setStatus("映像を読み込み中…");
       if(hls){ try{ hls.destroy(); }catch(e){} hls = null; }
       if(hlsReady && window.Hls && Hls.isSupported()){
-        hls = new Hls({capLevelToPlayerSize:true});
+        hls = new Hls({capLevelToPlayerSize:true,
+          manifestLoadingMaxRetry:4, levelLoadingMaxRetry:4,
+          fragLoadingMaxRetry:6, backBufferLength:30});
         hls.loadSource(ch.src); hls.attachMedia(v);
         hls.on(Hls.Events.MANIFEST_PARSED, play);
         hls.on(Hls.Events.ERROR, function(ev, d){
@@ -433,32 +444,51 @@ if(TV){
           if(d.type === Hls.ErrorTypes.MEDIA_ERROR){
             try{ hls.recoverMediaError(); return; }catch(e){}
           }
-          nextChannel();
+          scheduleRetry();
         });
       } else {
         v.src = ch.src; play();
       }
     }
-    function nextChannel(){
+    /* With a single channel, "next channel" is a retry of the
+       same stream: back off (5s/15s/30s) instead of reloading
+       in a tight loop that never gets to play (2026-12-29,
+       TV picture missing). */
+    function scheduleRetry(){
+      if(retryTimer) return;
       failures++;
-      load(idx + 1);
+      var wait = failures <= 1 ? 5000 : failures === 2 ? 15000 : 30000;
+      setStatus("映像を再接続中…");
+      retryTimer = setTimeout(function(){
+        retryTimer = null; load(idx + 1);
+      }, wait);
     }
+    function nextChannel(){ scheduleRetry(); }
     v.addEventListener("timeupdate", function(){
       if(v.currentTime !== lastTime){
         lastTime = v.currentTime; lastProgressAt = Date.now();
         failures = 0;
       }
     });
-    v.addEventListener("error", function(){ nextChannel(); }, true);
-    /* stall watchdog: no progress for 25s -> next channel */
+    v.addEventListener("playing", function(){ setStatus(""); });
+    v.addEventListener("canplay", play);
+    /* No capture-phase video "error" handler: source changes
+       fire it and, with one channel, it reload-looped. hls.js
+       fatal errors and the watchdog below cover real stalls. */
     setInterval(function(){
-      if(Date.now() - lastProgressAt > 25000) nextChannel();
+      if(retryTimer) return;
+      if(Date.now() - loadStartedAt < 30000) return;
+      if(Date.now() - lastProgressAt > 30000) scheduleRetry();
     }, 5000);
-    /* auto-rotate unless pinned by config */
-    setInterval(function(){ if(!pinned) load(idx + 1); }, ROTATE_MS);
+    /* auto-rotate unless pinned by config (skip with 1 channel) */
+    setInterval(function(){
+      if(!pinned && CHANNELS.length > 1) load(idx + 1);
+    }, ROTATE_MS);
     /* config poll: {"channel":"auto"|"nhk-premium"} */
     function pollConfig(){
-      fetch("config.json?t=" + Date.now(), {cache:"no-store"})
+      var cm = location.pathname.match(/^(.*\/kaoru-weather)(\/|$)/);
+      fetch((cm ? cm[1] + "/config.json" : "config.json") +
+            "?t=" + Date.now(), {cache:"no-store"})
         .then(function(r){ return r.ok ? r.json() : null; })
         .then(function(cfg){
           if(!cfg) return;
