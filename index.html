@@ -39,17 +39,30 @@
   /* header (common to all screens) */
   #header { position:absolute; left:0; top:0; width:2340px; height:118px; z-index:40;
     display:flex; align-items:center; padding:0 40px; }
-  #dateClock { font-size:46px; color:#c9d2dc; white-space:nowrap; }
+  #dateClock { flex:none; font-size:46px; color:#c9d2dc; white-space:nowrap; }
   #clock { font-variant-numeric:tabular-nums; color:#e8edf4; margin-left:26px; }
   #clock .sec { font-size:30px; color:#949eac; margin-left:5px; }
-  #screenTitle { flex:1; min-width:0; text-align:center; font-size:50px; font-weight:700;
-    color:#ffd65c; white-space:nowrap; }
+  /* Title is the only flexible header item and must clip inside
+     its own box: with nowrap + visible overflow the long rain
+     title spilled over the countdown pill (2026-12-29 photo). */
+  #screenTitle { flex:1 1 auto; min-width:0; overflow:hidden;
+    text-overflow:ellipsis; padding:0 16px; text-align:center;
+    font-size:50px; font-weight:700; color:#ffd65c; white-space:nowrap; }
   #screenTitle.warn { color:#ffb35c; font-size:46px; }
-  #weatherSummary { font-size:44px; color:#c9d2dc; white-space:nowrap; text-align:right; }
+  #weatherSummary { flex:none; font-size:44px; color:#c9d2dc;
+    white-space:nowrap; text-align:right; }
   #weatherSummary b { color:#e8edf4; }
-  #examCountdown { font-size:34px; font-weight:700; color:#ffd65c;
+  #examCountdown { flex:none; font-size:34px; font-weight:700; color:#ffd65c;
     white-space:nowrap; margin:0 20px; padding:7px 24px; border-radius:999px;
     background:rgba(255,214,92,.12); border:2px solid rgba(255,214,92,.45); }
+  /* Rain screen: date + long title + countdown pill + weather
+     together exceed the 2260px header width at full sizes, so
+     shrink title/countdown/weather a little on that screen only
+     (measured ~2360px -> ~2150px, full title stays readable). */
+  body[data-screen="rain"] #screenTitle.warn { font-size:40px; }
+  body[data-screen="rain"] #examCountdown { font-size:30px;
+    margin:0 12px; padding:6px 18px; }
+  body[data-screen="rain"] #weatherSummary { font-size:40px; }
 
   /* screens: slide transition */
   #screens { position:absolute; left:0; top:118px; width:2340px; height:892px;
@@ -307,7 +320,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.1</div>
+  <div id="patchMark">Version 1.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -322,7 +335,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ap";
+var PAGE_VERSION = "20261229aq";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
