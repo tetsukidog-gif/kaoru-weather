@@ -7406,6 +7406,30 @@ var NEAR = ["福山","尾道","府中","笠岡","井原","神辺","松永","鞆"
 var OPEN_WORDS = ["オープン","開店","開業","グランドオープン","リニューアル"];
 var BORING = ["おはよう日本","アメダスの記録","指定しました","説明会を開催",
   "募集します","についてお知らせ","入札","プロポーザル"];
+/* Weather-forecast headlines are already covered by the weather screens,
+   so keep them out of the news. Only routine forecast/warning wording is
+   dropped: real disaster news (damage, evacuation, casualties, outages,
+   transport shutdowns) is kept even if it mentions a typhoon or warning. */
+var DISASTER_KEEP = ["被害","避難","死者","死亡","行方不明","浸水","冠水","土砂崩れ",
+  "土砂災害","氾濫","決壊","停電","断水","運休","欠航","通行止め","救助","倒壊",
+  "搬送","緊急安全確保","災害救助法"];
+var WEATHER_FORECAST = [
+  /天気予報|週間天気|週間予報|今日の天気|きょうの天気|明日の天気|あすの天気|天気情報|お天気|天気図/,
+  /(晴れ|曇り|くもり|雨|雪|雷雨|にわか雨).{0,6}(予想|予報|見込み)/,
+  /(予想|予報).{0,10}(晴れ|曇り|くもり|雨|雪|気温)/,
+  /降水確率|降水量の予想|雨量の予想|積雪の予想|降雪量/,
+  /(最高|最低)?気温|真夏日|猛暑日|真冬日|夏日|冬日|熱帯夜/,
+  /(今夜|明日|あす|朝晩|夜間).{0,8}冷え込|冷え込み.{0,6}(予想|見込み)|(厳しい|強い)(寒さ|暑さ)|蒸し暑い一日/,
+  /台風情報|台風.{0,12}(進路|接近|予想|見込み|警戒)/,
+  /(大雨|洪水|暴風|波浪|高潮|大雪|雷|強風|乾燥|霜|低温|濃霧|雪崩|着雪|着氷|融雪|なだれ)(警報|注意報)/,
+  /(警報|注意報).{0,8}(発令|発表|解除|継続)/,
+  /気象庁.{0,10}(発表|予報|警戒|注意|呼びかけ)/,
+  /熱中症警戒アラート|紫外線情報|花粉情報|洗濯指数|傘の出番|雨具/
+];
+function isWeatherForecast(t){
+  if(DISASTER_KEEP.some(function(w){ return t.indexOf(w)>=0; })) return false;
+  return WEATHER_FORECAST.some(function(re){ return re.test(t); });
+}
 function cleanTitle(t){
   t = (t||"").replace(/\s+/g," ").trim();
   t = t.replace(/\s+-\s+[^-]{1,30}$/,"");
@@ -7434,8 +7458,10 @@ function fetchCategory(cat, q){
       var t = cleanTitle(it.title);
       if(cat==="新店"){
         if(OPEN_WORDS.some(function(w){ return t.indexOf(w)>=0; }) &&
-           NEAR.some(function(p){ return t.indexOf(p)>=0; }) && usable(t)) out.push(t);
-      } else if(usable(t, cat==="ネット" ? 52 : 40)) out.push(t);
+           NEAR.some(function(p){ return t.indexOf(p)>=0; }) && usable(t) &&
+           !isWeatherForecast(t)) out.push(t);
+      } else if(usable(t, cat==="ネット" ? 52 : 40) &&
+                !isWeatherForecast(t)) out.push(t);
     });
     return out.slice(0,8);
   }).catch(function(){ return []; });
@@ -7448,7 +7474,7 @@ function fetchNhkFallback(){
       var items = doc.getElementsByTagName("item"), out = [];
       for(var i=0;i<items.length && out.length<6;i++){
         var t = cleanTitle(items[i].getElementsByTagName("title")[0].textContent);
-        if(usable(t)) out.push(t);
+        if(usable(t) && !isWeatherForecast(t)) out.push(t);
       }
       return out;
     }).catch(function(){ return []; });
@@ -7458,6 +7484,7 @@ function renderNews(byCat){
   function take(cat){
     var list = byCat[cat] || [];
     for(var i=0;i<list.length;i++){
+      if(isWeatherForecast(list[i])) continue;
       var key = list[i].replace(/[\s　]/g,"").slice(0,24);
       if(seen[key]) continue;
       seen[key] = 1;
@@ -7523,7 +7550,7 @@ function fetchNews(){
   if(DUMMY){
     renderNews({
       "福山":["福山城で冬のライトアップが始まりました"],
-      "広島":["県内は今夜から冷え込み、山沿いで雪の予想です"],
+      "広島":["広島の路面電車、新しい車両のお披露目がありました"],
       "新店":["近くのパン屋さんが週末にオープンします"],
       "全国":["年末年始の高速道路、帰省ラッシュがピークに"],
       "ネット":["猫がこたつで丸くなる動画が話題になっています"],
