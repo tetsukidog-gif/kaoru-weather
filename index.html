@@ -247,6 +247,10 @@
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
   #voiceCredit { position:absolute; right:16px; bottom:6px; z-index:70;
     font-size:20px; color:rgba(201,210,220,.5); }
+  /* self-update test mark (2026-12-29, remove later) */
+  #testMark { position:absolute; left:16px; bottom:6px; z-index:70;
+    font-size:28px; font-weight:bold; color:#ffd54a;
+    background:rgba(0,0,0,.45); padding:4px 14px; border-radius:999px; }
 </style>
 </head>
 <body>
@@ -297,6 +301,7 @@
   </div>
   <div id="tap">タップで全画面</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
+  <div id="testMark">更新テスト ae</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
 <script>
@@ -310,7 +315,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ad";
+var PAGE_VERSION = "20261229ae";
 (function(){
   function pollVersion(){
     fetch("config.json?t=" + Date.now(), {cache:"no-store"})
