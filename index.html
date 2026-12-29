@@ -170,6 +170,18 @@
   body.tv #warnBody { font-size:50px; }
   body.tv #warnSub { font-size:46px; }
   body.tv #dots { width:1920px; }
+
+  /* TV only: family YouTube mini-window (2026-12-29 request).
+     Monterey Bay Aquarium official Live Sea Otter Cam (24h,
+     embeddable per oEmbed). Muted autoplay; click for sound,
+     so it never clashes with the voice chime. */
+  #ytBox { position:absolute; right:24px; bottom:52px; width:480px;
+    z-index:60; border-radius:18px; overflow:hidden;
+    border:3px solid rgba(255,255,255,.35);
+    box-shadow:0 12px 40px rgba(0,0,0,.55); background:#000; }
+  #ytBox .ytLabel { font-size:26px; font-weight:700; color:#fff;
+    background:rgba(16,21,30,.92); padding:6px 16px; }
+  #ytBox iframe { display:block; width:480px; height:270px; border:0; }
 </style>
 </head>
 <body>
@@ -224,6 +236,17 @@
 "use strict";
 var TV = /[?&]tv=1/.test(location.search);
 var DESIGN_W = TV ? 1920 : 2340;
+if(TV){
+  var yt = document.createElement("div");
+  yt.id = "ytBox";
+  yt.innerHTML = '<div class="ytLabel">ラッコ ライブ（音はクリックで）</div>' +
+    '<iframe src="https://www.youtube.com/embed/abbR-Ttd-cA' +
+    '?autoplay=1&mute=1&playsinline=1&rel=0&controls=1" ' +
+    'title="Live Sea Otter Cam | Monterey Bay Aquarium" ' +
+    'allow="accelerometer; autoplay; encrypted-media; picture-in-picture" ' +
+    'allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+  document.getElementById("shift").appendChild(yt);
+}
 if(TV) document.body.classList.add("tv");
 var DUMMY = /[?&]dummy=1/.test(location.search);
 var HOLD = /[?&]hold=1/.test(location.search);
