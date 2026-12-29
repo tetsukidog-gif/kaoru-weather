@@ -168,7 +168,7 @@
      the TV content off to the left and pushes the credit off
      the right edge. Default (no param) stays 2340x1080. */
   body.tv #fit { width:1920px; }
-  body.tv #header { width:1920px; height:104px; padding:0 16px; }
+  body.tv #header { width:1920px; height:104px; padding:0 64px; }
   body.tv #dateClock { font-size:36px; }
   body.tv #clock { margin-left:20px; }
   body.tv #clock .sec { font-size:24px; }
@@ -177,11 +177,11 @@
   body.tv #examCountdown { font-size:28px; margin:0 auto; padding:5px 20px; }
   body.tv #weatherSummary { font-size:31px; }
   body.tv #screens { width:1920px; top:104px; height:716px; }
-  body.tv .screen { padding:8px 16px; }
+  body.tv .screen { padding:8px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
   /* right info column (x 1352..1884), YouTube occupies the left */
-  body.tv #newsGrid { margin-left:1292px; display:flex; flex-direction:column;
+  body.tv #newsGrid { margin-left:1284px; display:flex; flex-direction:column;
     gap:8px; height:100%; }
   /* chat wrapper flattened: all 7 cards share the column height
      (otherwise main takes 57% and the 6 bubbles crush/overflow,
@@ -199,14 +199,14 @@
   body.tv .newsBubble .headline { font-size:30px; line-height:1.18;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
-  body.tv #graphRow { margin-left:1292px; grid-template-columns:1fr;
+  body.tv #graphRow { margin-left:1284px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
   body.tv .graphCard { padding:10px 20px; overflow:hidden; }
   body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
   body.tv .graphCard canvas { height:238px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:16px; bottom:36px;
-    width:1888px; height:206px; margin:0; gap:12px; z-index:35; }
+  body.tv #weekRow { position:absolute; left:8px; bottom:36px;
+    width:1904px; height:206px; margin:0; gap:12px; z-index:35; }
   body.tv .dayCard { padding:10px 4px 6px; border-radius:20px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
@@ -222,9 +222,9 @@
   body.tv #warnSub { font-size:42px; margin-top:36px; }
   body.tv[data-screen="rain"] #ytBox { display:none; }
   body.tv #dots { width:1920px; bottom:10px; }
-  body.tv #updated { left:16px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
+  body.tv #updated { left:64px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
   body.tv #tap { right:500px; top:auto; bottom:6px; font-size:18px; }
-  body.tv #voiceCredit { right:16px; bottom:10px; font-size:16px; line-height:1.2; }
+  body.tv #voiceCredit { right:64px; bottom:10px; font-size:16px; line-height:1.2; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -233,11 +233,11 @@
      moves constantly and runs on Japan time. Video only, no
      label. Muted autoplay; click for sound, so it never clashes
      with the voice chime. */
-  #ytBox { position:absolute; left:16px; top:110px; width:1276px;
+  #ytBox { position:absolute; left:8px; top:110px; width:1268px;
     height:702px; z-index:55; border-radius:16px; overflow:hidden;
     border:3px solid rgba(255,255,255,.3);
     box-shadow:0 12px 40px rgba(0,0,0,.55); background:#000; }
-  #ytBox video { display:block; width:1276px; height:702px; border:0;
+  #ytBox video { display:block; width:1268px; height:702px; border:0;
     pointer-events:none; background:#000; object-fit:cover; }
   /* transparent shield: clicks land on the page (fullscreen + audio
      unlock for the whole page), never on the YouTube player, so the
@@ -327,21 +327,20 @@ if(TV){
     /* Japanese channels only (English news and Weathernews were
        rejected 2026-12-29). All direct HLS with
        Access-Control-Allow-Origin:* (checked 2026-12-29):
-       NHK World Premium (Japanese main audio), Shop Channel,
-       GSTV. Auto-rotate every 12 minutes so casting never needs
+       NHK World Premium (Japanese main audio) only; shopping
+       channels removed 2026-12-29. Auto-rotate every 12 minutes
+       so casting never needs
        redoing; config.json on the same Pages site can pin a
-       channel ("channel":"nhk-premium"|"shop"|"gstv") or return
+       channel ("channel":"nhk-premium") or return
        to "auto" -- the page polls it every 30s, so Tatyana can
        change the programme on request without re-casting. */
+    /* Shopping channels (Shop Channel, GSTV) removed at
+       Tetsuki's request 2026-12-29; no other official Japanese
+       family HLS with CORS was found, so NHK Premium only.
+       Auto-rotate/config plumbing stays for future channels. */
     var CHANNELS = [
       {id:"nhk-premium", name:"NHKワールド・プレミアム",
-       src:"https://media-tyo.hls.nhkworld.jp/hls/wp/live/master.m3u8"},
-      {id:"shop", name:"ショップチャンネル",
-       src:"https://stream3.shopch.jp/HLS/master.m3u8"},
-      {id:"gstv", name:"GSTV",
-       src:"https://japaneast.av.mk.io/mediakindcdn-mediakind/" +
-           "ca01a143-f823-4432-b670-c22ff9643ce4/index.qfm/" +
-           "manifest(format=m3u8-cmaf)"}
+       src:"https://media-tyo.hls.nhkworld.jp/hls/wp/live/master.m3u8"}
     ];
     var ROTATE_MS = 12*60000;
     var idx = 0, pinned = null, hls = null, hlsReady = false;
@@ -385,7 +384,7 @@ if(TV){
     }, 5000);
     /* auto-rotate unless pinned by config */
     setInterval(function(){ if(!pinned) load(idx + 1); }, ROTATE_MS);
-    /* config poll: {"channel":"auto"|"nhk-premium"|"shop"|"gstv"} */
+    /* config poll: {"channel":"auto"|"nhk-premium"} */
     function pollConfig(){
       fetch("config.json?t=" + Date.now(), {cache:"no-store"})
         .then(function(r){ return r.ok ? r.json() : null; })
@@ -439,7 +438,7 @@ function fit(){
        squeeze in a windowed tab is preferable to margins
        (2026-12-29, real TV photo). */
     $("fit").style.transform =
-      "translate(-50%,-50%) scale("+(innerWidth/1920)+","+
+      "translate(-50%,-50%) scale("+(innerWidth/1920*1.06)+","+
       (innerHeight/1080)+")";
     return;
   }
