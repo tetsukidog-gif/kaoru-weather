@@ -320,7 +320,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.4</div>
+  <div id="patchMark">Version 1.5</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -335,7 +335,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229as";
+var PAGE_VERSION = "20261229at";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -376,6 +376,24 @@ var PAGE_VERSION = "20261229as";
     if(Date.now() - at > 10*60000) return;
     if(typeof showRadarTest === "function") showRadarTest();
   }
+  function checkRainAlertTest(cfg){
+    /* Rain loud-alert test trigger: "rainAlertTest" epoch ms in
+       config.json; fresh (<10 min), not-yet-seen value plays the
+       loud rain alert (radar screen + volume 1.0 voice, twice)
+       once for testing (2026-12-29, on request). Stored in
+       localStorage so reloads do not replay it. */
+    var at = +cfg.rainAlertTest || 0;
+    if(!at) return;
+    var seen = 0;
+    try{ seen = +localStorage.getItem("kaoruRainAlertTestSeen") || 0; }catch(e){}
+    if(at <= seen) return;
+    try{ localStorage.setItem("kaoruRainAlertTestSeen", String(at)); }catch(e){}
+    if(Date.now() - at > 10*60000) return; /* stale trigger */
+    if(typeof tryAutoUnlockAudio === "function") tryAutoUnlockAudio();
+    setTimeout(function(){
+      if(typeof playRainAlertTest === "function") playRainAlertTest();
+    }, 600);
+  }
   function pollVersion(){
     fetch(CONFIG_URL + "?t=" + Date.now(), {cache:"no-store"})
       .then(function(r){ return r.ok ? r.json() : null; })
@@ -383,6 +401,7 @@ var PAGE_VERSION = "20261229as";
         if(!cfg) return;
         checkAnnounce(cfg);
         checkRadarTest(cfg);
+        checkRainAlertTest(cfg);
         if(!cfg.version || cfg.version === PAGE_VERSION) return;
         var key = "kaoruReload_" + cfg.version, last = 0;
         try{ last = +sessionStorage.getItem(key) || 0; }catch(e){}
@@ -9745,6 +9764,9 @@ function maybeRainLoudAlert(info){
     scheduleRotate();
   }
   if(isQuietHours()) return; /* 夜間は画面のみ */
+  playRainLoudVoice();
+}
+function playRainLoudVoice(){
   try{
     if(!rainLoudAudio) rainLoudAudio = new Audio(RAIN_LOUD_SRC);
     rainLoudAudio.volume = 1.0;
@@ -9764,6 +9786,20 @@ function maybeRainLoudAlert(info){
     var p = rainLoudAudio.play();
     if(p && p.catch) p.catch(function(){ duckTvVideo(false); });
   }catch(e){ duckTvVideo(false); }
+}
+function playRainAlertTest(){
+  /* Test: same loud alert as the real 1-hour-before warning
+     (radar screen + volume 1.0 voice x2), fired from the
+     config.json "rainAlertTest" trigger. Plays even in quiet
+     hours because it is an explicit test request. */
+  if(HOLD || FORCE_SCREEN) return;
+  lastInterruptAt = Date.now();
+  if(curScreen !== 2) resumeScreen = curScreen;
+  $("warnHead").textContent = "雨アナウンス テスト";
+  $("warnSub").innerHTML = "これはテストです";
+  showScreen(2, true);
+  scheduleRotate();
+  playRainLoudVoice();
 }
 function setRainInfo(info){
   if(info){
