@@ -217,7 +217,7 @@
   #kaoruShadow { position:absolute; z-index:1; width:150px; height:22px;
     border-radius:50%; transform:translate(-50%,-50%);
     background:radial-gradient(ellipse at center, rgba(0,0,0,.5), rgba(0,0,0,0) 70%); }
-  #kaoruBench { position:absolute; z-index:1; width:180px; height:84px;
+  #kaoruBench { position:absolute; z-index:1; width:210px; height:84px;
     transform:translateX(-50%); opacity:0; transition:opacity .3s ease;
     background:
       linear-gradient(180deg,rgba(255,214,92,.55),rgba(255,214,92,.25))
@@ -250,60 +250,66 @@
      the TV content off to the left and pushes the credit off
      the right edge. Default (no param) stays 2340x1080. */
   body.tv #fit { width:1920px; }
-  body.tv #header { width:1920px; height:104px; padding:0 24px; }
-  body.tv #dateClock { font-size:36px; }
+  body.tv #header { width:1920px; height:104px; padding:0 56px; } /* 56px safe inset: TV overscan cut the date/weather at 24px (2026-12-29 photo) */
+  body.tv #dateClock { font-size:34px; }
   body.tv #clock { margin-left:20px; }
   body.tv #clock .sec { font-size:24px; }
   body.tv #screenTitle { display:none; } /* header space for countdown+weather */
   body.tv #screenTitle.warn { font-size:34px; }
-  body.tv #examCountdown { font-size:24px; margin:0 auto; padding:5px 20px; }
-  body.tv #weatherSummary { font-size:31px; }
+  body.tv #examCountdown { font-size:23px; margin:0 auto; padding:5px 18px; }
+  body.tv #weatherSummary { font-size:29px; }
   body.tv #screens { width:1920px; top:104px; height:694px; }
-  body.tv .screen { padding:8px 12px; }
+  body.tv .screen { padding:6px 12px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
   /* right info column (x 1352..1884), YouTube occupies the left */
-  body.tv #newsGrid { margin-left:1296px; display:flex; flex-direction:column;
-    gap:8px; height:100%; }
+  /* 9 categories in 682px: gaps 6x8=48, flex total 4.2+8=12.2,
+     unit 52px -> bubble 52px, main 218px. Bubble content max
+     headline 19px/1.12x2 + padding 8 = 50.6px; main content max
+     chip 35.6 + headline 60.5 + detail 52.4 + meta 20.4 + gaps
+     18 + padding 24 = 210.9px. Both fit with headroom.
+     Right edge inset to 1872 for TV overscan. */
+  body.tv #newsGrid { margin-left:1272px; margin-right:36px;
+    display:flex; flex-direction:column; gap:6px; height:100%; }
   /* chat wrapper flattened: all 7 cards share the column height
      (otherwise main takes 57% and the 6 bubbles crush/overflow,
      top card half-hidden on the real TV, 2026-12-29 photo) */
   body.tv #newsChat { display:contents; }
   body.tv .newsMain, body.tv .newsBubble { flex:1; min-height:0; width:100%;
     flex-direction:row; align-items:center; justify-content:flex-start;
-    gap:18px; padding:4px 22px; border-radius:24px; border-left-width:12px; }
+    gap:12px; padding:4px 16px; border-radius:24px; border-left-width:12px; }
   /* Main card taller + content compact + top-aligned: with
      flex:2.5/center the chip+headline+detail+meta exceeded the
      card and justify-content:center clipped the chip at the top
      ("ワールド" cut off, 2026-12-29 TV photo). */
-  body.tv .newsMain { flex:4.6; background:rgba(52,74,104,.92);
+  body.tv .newsMain { flex:4.2; background:rgba(52,74,104,.92);
     border-color:rgba(255,214,92,.55); flex-direction:column;
     align-items:flex-start; justify-content:flex-start; gap:6px;
     padding:10px 22px 14px; }
   /* Detail 2 lines on TV: 1 line truncated the summary/related
      headline mid-sentence and the story content was unclear
      (2026-12-29). Main card flex:3.1 has room for it. */
-  body.tv .newsMain .newsDetail { font-size:20px; line-height:1.25;
+  body.tv .newsMain .newsDetail { font-size:19px; line-height:1.22;
     padding-top:5px; -webkit-line-clamp:2; }
-  body.tv .newsMain .newsMeta { font-size:18px; line-height:1.2; }
+  body.tv .newsMain .newsMeta { font-size:17px; line-height:1.2; }
   body.tv .newsMain .newsProgress { height:5px; }
   body.tv .newsMain .chip, body.tv .newsBubble .chip { flex:none;
-    min-width:118px; text-align:center; font-size:30px; padding:5px 6px;
-    line-height:1.15; }
-  body.tv .newsMain .chip { font-size:26px; padding:4px 18px; }
-  body.tv .newsMain .headline { font-size:28px; line-height:1.15;
+    min-width:96px; text-align:center; font-size:22px; padding:3px 6px;
+    line-height:1.1; }
+  body.tv .newsMain .chip { font-size:24px; padding:4px 18px; line-height:1.15; }
+  body.tv .newsMain .headline { font-size:27px; line-height:1.12;
     -webkit-line-clamp:2; }
-  body.tv .newsBubble .headline { font-size:18px; line-height:1.1;
+  body.tv .newsBubble .headline { font-size:19px; line-height:1.12;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
-  body.tv #graphRow { margin-left:1296px; grid-template-columns:1fr;
+  body.tv #graphRow { margin-left:1272px; margin-right:36px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
   body.tv .graphCard { padding:10px 20px; overflow:hidden; }
   body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
   body.tv .graphCard canvas { height:238px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:12px; bottom:52px;
-    width:1896px; height:200px; margin:0; gap:12px; z-index:35; }
+  body.tv #weekRow { position:absolute; left:36px; bottom:52px;
+    width:1848px; height:200px; margin:0; gap:12px; z-index:35; }
   body.tv .dayCard { padding:8px 4px 10px; border-radius:20px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
@@ -319,12 +325,12 @@
   body.tv #warnSub { font-size:42px; margin-top:36px; }
   body.tv[data-screen="rain"] #ytBox { display:none; }
   body.tv #dots { width:1920px; bottom:10px; }
-  body.tv #updated { left:24px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
+  body.tv #updated { left:36px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
   body.tv #tap { right:520px; top:auto; bottom:10px; font-size:16px;
     padding:5px 14px; }
-  body.tv #voiceCredit { right:36px; bottom:6px; font-size:16px; line-height:1.2; }
-  body.tv #ytBox { left:12px; top:112px; width:1276px; height:694px; }
-  body.tv #ytBox video { width:1276px; height:694px; }
+  body.tv #voiceCredit { right:48px; bottom:6px; font-size:16px; line-height:1.2; }
+  body.tv #ytBox { left:36px; top:112px; width:1240px; height:694px; }
+  body.tv #ytBox video { width:1240px; height:694px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -360,7 +366,7 @@
      with PAGE_VERSION/config version. */
   #patchMark { position:absolute; right:72px; bottom:36px; z-index:70;
     font-size:18px; color:rgba(201,210,220,.45); }
-  body.tv #patchMark { right:36px; bottom:30px; font-size:15px;
+  body.tv #patchMark { right:48px; bottom:30px; font-size:15px;
     line-height:1.15; }
 
   /* --- Aka-nuke polish (2026-12-29, design-reference-sites.md:
@@ -429,7 +435,7 @@
     box-shadow:none; }
   #header::after { content:""; position:absolute; left:32px; right:32px; bottom:0; height:1px;
     background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.34) 18%,rgba(255,214,92,.55) 50%,rgba(255,255,255,.30) 82%,rgba(255,255,255,0)); }
-  body.tv #header::after { left:24px; right:24px; }
+  body.tv #header::after { left:56px; right:56px; }
   #dateClock { color:#aebacd; letter-spacing:.04em; }
   #clock { color:#fff; text-shadow:0 2px 22px rgba(140,190,255,.35); }
   #screenTitle { color:#ffe28a; }
@@ -547,7 +553,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.8.1</div>
+  <div id="patchMark">Version 1.8.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -562,7 +568,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bq";
+var PAGE_VERSION = "20261229br";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -985,7 +991,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.8.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.8.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12465,7 +12471,16 @@ function renderNewsLayout(animate){
     }
     if(slot===0) grid.appendChild(n); else chat.appendChild(n);
   });
-  /* drop the previous (now empty) chat column before adding the new */
+  /* Drop stale cards before adding the new column. Progressive
+     per-category renders replace newsNodes wholesale (fresh), and
+     the old MAIN card is a direct grid child: removing only the
+     old #newsChat left every previous main stacked in the grid
+     (6 big cards crushing the 8 bubbles, TV + phone photos
+     2026-12-29 19:25). Remove any direct child that is not a
+     current node. */
+  Array.prototype.slice.call(grid.children).forEach(function(el){ /* slice: children is live, removal would skip */
+    if(el !== chat && newsNodes.indexOf(el) < 0) el.remove();
+  });
   Array.prototype.forEach.call(grid.querySelectorAll("#newsChat"),
     function(el){ if(el !== chat) el.remove(); });
   grid.appendChild(chat);
@@ -12794,7 +12809,10 @@ function checkRadarRain(){
    VP9 alpha WebM data URIs, size-normalized 2026-12-29: standing
    height ~265 design px at BASE_H=265 there). Here BASE_H=190 so
    she fits the reserved bottom lane on the phone and the video
-   bottom edge on TV without covering text. Choreography is a
+   bottom edge on TV without covering text. Enlarged
+   2026-12-29 (too small in TV/phone photos): TV 270px standing
+   on the video bottom edge, phone 210px in the bottom lane.
+   Choreography is a
    segment list; travel durations come from distance/speed so the
    TV lane (video width) and phone lane (full width) both keep
    natural foot speed, and walk/run playbackRate follows ground
@@ -12805,10 +12823,10 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
 (function(){
   var layer = $("kaoruLayer");
   if(!layer) return;
-  var BASE_H = 190;
-  var GROUND = TV ? 802 : 1066;       /* feet line, design px */
-  var LANE_X = TV ? 12 : 0;
-  var LANE_W = TV ? 1276 : 2340;
+  var BASE_H = TV ? 270 : 210;
+  var GROUND = TV ? 806 : 1066;       /* feet line, design px */
+  var LANE_X = TV ? 36 : 0;
+  var LANE_W = TV ? 1240 : 2340;
   var META = {
     walk:  {cw:574, ch:1123, ax:269,  ay:1112, unit:1050, loop:true,  shadow:142},
     wave:  {cw:460, ch:1110, ax:249,  ay:1097, unit:1044, loop:false, shadow:141},
@@ -12917,7 +12935,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     var flip = pose.flip !== !!m.flip;
     v.style.display = "block";
     v.style.width = (m.cw*k)+"px"; v.style.height = (m.ch*k)+"px";
-    v.style.left = pose.x+"px"; v.style.top = (GROUND+pose.feetOff)+"px";
+    v.style.left = pose.x+"px";
+    v.style.top = (GROUND+pose.feetOff*BASE_H/190)+"px";
     v.style.transform = "scale("+(flip?-1:1)+",1) translate("+
       (-m.ax*k)+"px,"+(-m.ay*k)+"px)";
     v.style.opacity = opacity;
@@ -12972,7 +12991,7 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     sh.style.opacity = pose.hidden ? 0 : 0.8;
     var bench = $("kaoruBench");
     bench.style.left = pose.x+"px";
-    bench.style.top = (GROUND+pose.feetOff+4)+"px";
+    bench.style.top = (GROUND+pose.feetOff*BASE_H/190+4)+"px";
     bench.style.opacity = cur==="ride" ? fade : 0;
     var ex = $("kaoruExtra");
     var txt = pose.extra ? (EXTRA_TEXT[pose.extra]||"") : "";
@@ -12982,8 +13001,9 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     var exFade = pose.extra ? ease(clamp01((now-extraStart-0.07)/0.2)) : 0;
     ex.style.opacity = exFade;
     ex.style.left = (pose.x+55)+"px";
-    ex.style.top = (GROUND+pose.feetOff-
-      (pose.clip==="sleep" ? 110 : pose.clip==="peek" ? 95 : 180)+
+    ex.style.top = (GROUND+pose.feetOff*BASE_H/190-
+      (pose.clip==="sleep" ? BASE_H*.58 :
+       pose.clip==="peek" ? BASE_H*.5 : BASE_H-10)+
       (1-exFade)*6)+"px";
   }
   requestAnimationFrame(draw);
