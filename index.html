@@ -216,7 +216,12 @@
     height:720px; z-index:55; border-radius:16px; overflow:hidden;
     border:3px solid rgba(255,255,255,.3);
     box-shadow:0 12px 40px rgba(0,0,0,.55); background:#000; }
-  #ytBox iframe { display:block; width:1280px; height:720px; border:0; }
+  #ytBox iframe { display:block; width:1280px; height:720px; border:0;
+    pointer-events:none; }
+  /* transparent shield: clicks land on the page (fullscreen + audio
+     unlock for the whole page), never on the YouTube player, so the
+     video alone cannot go fullscreen (2026-12-29) */
+  #ytShield { position:absolute; inset:0; z-index:2; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
   #voiceCredit { position:absolute; right:16px; bottom:6px; z-index:70;
@@ -281,10 +286,11 @@ if(TV){
   yt.id = "ytBox";
   yt.innerHTML =
     '<iframe src="https://www.youtube.com/embed/dfVK7ld38Ys' +
-    '?autoplay=1&mute=1&playsinline=1&rel=0&controls=1" ' +
+    '?autoplay=1&mute=1&playsinline=1&rel=0&controls=0&fs=0&disablekb=1" ' +
     'title="Shibuya Scramble Crossing Live Cam | FNN" ' +
-    'allow="accelerometer; autoplay; encrypted-media; picture-in-picture" ' +
-    'allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    'allow="accelerometer; autoplay; encrypted-media" ' +
+    'referrerpolicy="strict-origin-when-cross-origin"></iframe>' +
+    '<div id="ytShield"></div>';
   document.getElementById("shift").appendChild(yt);
   /* weekly weather becomes the always-on bottom band in TV mode */
   document.getElementById("shift").appendChild(document.getElementById("weekRow"));
