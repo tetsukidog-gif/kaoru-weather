@@ -30,8 +30,8 @@
   #screenTitle.warn { color:#ffb35c; font-size:46px; }
   #weatherSummary { font-size:44px; color:#c9d2dc; white-space:nowrap; text-align:right; }
   #weatherSummary b { color:#e8edf4; }
-  #examCountdown { font-size:38px; font-weight:700; color:#ffd65c;
-    white-space:nowrap; margin:0 24px; padding:7px 28px; border-radius:999px;
+  #examCountdown { font-size:34px; font-weight:700; color:#ffd65c;
+    white-space:nowrap; margin:0 20px; padding:7px 24px; border-radius:999px;
     background:rgba(255,214,92,.12); border:2px solid rgba(255,214,92,.45); }
 
   /* screens: slide transition */
@@ -1077,10 +1077,12 @@ var CHIME_SRC = "data:audio/mpeg;base64,"+
   "FCYZYB5C4ivFCbiLLIoB/i0hqhPSNEjLYc6nZHz9ZURyk+HKPchBHj9HqHyURnlAXQvZeTSP1FHaXZhLGWkOO3jnMlUGL2ioiECR"+
   "6pF1s0ak01nTdYDik9ZuW4da0zFurwPG+jlvIyZQFVZZTM3QfeGJXHILeiDInSbrUrtNJX0z5u7wQG+jvvk/UZu1KGYl8HO8ylmT"+
   "ZHbgSTxWXSmamaGko6WtneproAA=";
-/* ---------- 大門高校入試カウントダウン ----------
-   一次選抜 学力検査 2027-02-24 / 自己表現 2027-02-25 / 合格発表 2027-03-08
-   日付差で計算（前日=あと1日、当日=今日）。合格発表の翌日以降は
-   表示も読み上げも止める。 */
+/* ---------- 高校入試カウントダウン ----------
+   岡山龍谷 2期入試 2027-02-17
+   大門高校 一次選抜 学力検査 2027-02-24 / 自己表現 2027-02-25 / 合格発表 2027-03-08
+   日付差で計算（前日=あと1日、当日=今日）。過ぎた入試は表示・読み上げから
+   外し、大門合格発表の翌日以降は表示も読み上げも止める。 */
+var RYUKOKU_EXAM_DATE = new Date(2027,1,17);
 var EXAM_DATE = new Date(2027,1,24);
 var EXAM_EXPR_DATE = new Date(2027,1,25);
 var EXAM_RESULT_DATE = new Date(2027,2,8);
@@ -1091,9 +1093,16 @@ function daysUntil(target, now){
 }
 function examCountdown(now){
   now = now || new Date();
+  var dRyukoku = daysUntil(RYUKOKU_EXAM_DATE, now);
   var dExam = daysUntil(EXAM_DATE, now);
+  if(dRyukoku > 0) return {
+    label:"岡山龍谷まで あと"+dRyukoku+"日・大門まで あと"+dExam+"日",
+    speech:"岡山龍谷まであと"+dRyukoku+"日、大門高校まであと"+dExam+"日、ファイトです！"};
+  if(dRyukoku === 0) return {
+    label:"岡山龍谷入試 今日！・大門まで あと"+dExam+"日",
+    speech:"今日は岡山龍谷の入試です。大門高校まであと"+dExam+"日、ファイトです！"};
   if(dExam > 0) return {label:"大門高校入試まで あと"+dExam+"日",
-    speech:"高校入試まであと"+dExam+"日、ファイトです！"};
+    speech:"大門高校まであと"+dExam+"日、ファイトです！"};
   if(dExam === 0) return {label:"大門高校入試 今日！",
     speech:"高校入試、今日です。ファイトです！"};
   if(daysUntil(EXAM_EXPR_DATE, now) === 0)
