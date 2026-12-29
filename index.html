@@ -380,7 +380,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.1.3</div>
+  <div id="patchMark">Version 1.1.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -395,7 +395,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bb";
+var PAGE_VERSION = "20261229bc";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -550,7 +550,20 @@ if(TV){
     var loadStartedAt = 0, retryTimer = null, statusEl =
       yt.querySelector("#ytStatus");
     function setStatus(t){ if(statusEl) statusEl.textContent = t; }
-    function play(){ var pr = v.play(); if(pr) pr.catch(function(){}); }
+    function play(){
+      /* Tapless sound, best effort (2026-12-29): if sound was
+         turned on before, try audible autoplay on (re)load;
+         browsers allow it only with enough site engagement.
+         If blocked, fall back to muted so the picture plays. */
+      var wantSound = false;
+      try{ wantSound = localStorage.getItem("kaoruTvSound")==="1"; }catch(e){}
+      if(wantSound){ v.muted = false; v.volume = 0.5; }
+      var pr = v.play();
+      if(pr) pr.catch(function(){
+        if(!v.muted){ v.muted = true; var p2 = v.play();
+          if(p2) p2.catch(function(){}); }
+      });
+    }
     function load(i){
       idx = ((i % CHANNELS.length) + CHANNELS.length) % CHANNELS.length;
       var ch = CHANNELS[idx];
@@ -574,6 +587,14 @@ if(TV){
           if(!d.fatal) return;
           if(d.type === Hls.ErrorTypes.MEDIA_ERROR){
             try{ hls.recoverMediaError(); return; }catch(e){}
+          }
+          /* Network hiccup while playing: restart loading the
+             same stream first instead of switching away and
+             going black (video appeared then cut, 2026-12-29). */
+          if(d.type === Hls.ErrorTypes.NETWORK_ERROR &&
+             d.details !== Hls.ErrorDetails.MANIFEST_LOAD_ERROR &&
+             d.details !== Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT){
+            try{ hls.startLoad(); return; }catch(e){}
           }
           setStatus("映像を再接続中… (" + (d.details || d.type) +
             (d.response && d.response.code ? " " + d.response.code : "") + ")");
@@ -602,7 +623,10 @@ if(TV){
       if(statusEl && statusEl.textContent.indexOf("再接続") < 0)
         setStatus("映像を再接続中…");
       retryTimer = setTimeout(function(){
-        retryTimer = null; load(idx + 1);
+        retryTimer = null;
+        /* Same channel twice first (a playing stream that
+           hiccuped), only then fall through to the next. */
+        load(failures <= 2 ? idx : idx + 1);
       }, wait);
     }
     function nextChannel(){ scheduleRetry(); }
@@ -619,8 +643,9 @@ if(TV){
        fatal errors and the watchdog below cover real stalls. */
     setInterval(function(){
       if(retryTimer) return;
-      if(Date.now() - loadStartedAt < 20000) return;
-      if(Date.now() - lastProgressAt > 20000) scheduleRetry();
+      if(Date.now() - loadStartedAt < 30000) return;
+      if(Date.now() - lastProgressAt > 35000 &&
+         !(v.readyState >= 3 && !v.paused)) scheduleRetry();
     }, 5000);
     /* auto-rotate unless pinned by config (skip with 1 channel) */
     setInterval(function(){
@@ -721,7 +746,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.1.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.1.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -8908,6 +8933,7 @@ function applyTvVideoVolume(){
 function enableTvVideoSound(){
   if(!TV) return;
   tvSoundOn = true; applyTvVideoVolume();
+  try{ localStorage.setItem("kaoruTvSound","1"); }catch(e){}
   var v = tvVideoEl();
   if(v && v.paused){ var pr = v.play(); if(pr) pr.catch(function(){}); }
 }
