@@ -237,7 +237,7 @@
   body.tv #dots { width:1920px; bottom:10px; }
   body.tv #updated { left:32px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
   body.tv #tap { right:500px; top:auto; bottom:6px; font-size:18px; }
-  body.tv #voiceCredit { right:32px; bottom:10px; font-size:16px; line-height:1.2; }
+  body.tv #voiceCredit { right:72px; bottom:10px; font-size:16px; line-height:1.2; }
   body.tv #ytBox { left:24px; width:1240px; }
   body.tv #ytBox video { width:1240px; }
 
@@ -263,14 +263,14 @@
     pointer-events:none; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
-  #voiceCredit { position:absolute; right:16px; bottom:6px; z-index:70;
+  #voiceCredit { position:absolute; right:72px; bottom:6px; z-index:70;
     font-size:20px; color:rgba(201,210,220,.5); }
   /* Version label (2026-12-29 Tetsuki): small, bottom-right above
      the credit. Bump the number on EVERY update (1.0 -> 1.1 -> ...)
      together with PAGE_VERSION/config version. */
-  #patchMark { position:absolute; right:16px; bottom:36px; z-index:70;
+  #patchMark { position:absolute; right:72px; bottom:36px; z-index:70;
     font-size:18px; color:rgba(201,210,220,.45); }
-  body.tv #patchMark { right:32px; bottom:32px; font-size:15px; }
+  body.tv #patchMark { right:72px; bottom:32px; font-size:15px; }
 </style>
 </head>
 <body>
@@ -320,7 +320,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.2</div>
+  <div id="patchMark">Version 1.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -335,7 +335,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229aq";
+var PAGE_VERSION = "20261229ar";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
