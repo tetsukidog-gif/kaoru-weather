@@ -168,7 +168,7 @@
      the TV content off to the left and pushes the credit off
      the right edge. Default (no param) stays 2340x1080. */
   body.tv #fit { width:1920px; }
-  body.tv #header { width:1920px; height:104px; padding:0 24px; }
+  body.tv #header { width:1920px; height:104px; padding:0 16px; }
   body.tv #dateClock { font-size:36px; }
   body.tv #clock { margin-left:20px; }
   body.tv #clock .sec { font-size:24px; }
@@ -176,8 +176,8 @@
   body.tv #screenTitle.warn { font-size:34px; }
   body.tv #examCountdown { font-size:28px; margin:0 auto; padding:5px 20px; }
   body.tv #weatherSummary { font-size:31px; }
-  body.tv #screens { width:1920px; top:104px; height:700px; }
-  body.tv .screen { padding:10px 24px; }
+  body.tv #screens { width:1920px; top:104px; height:716px; }
+  body.tv .screen { padding:8px 16px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
   /* right info column (x 1352..1884), YouTube occupies the left */
@@ -201,12 +201,12 @@
   /* week screen: graphs stacked in the right column */
   body.tv #graphRow { margin-left:1292px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
-  body.tv .graphCard { padding:14px 22px; }
-  body.tv .graphCard h3 { font-size:34px; }
-  body.tv .graphCard canvas { height:262px; }
+  body.tv .graphCard { padding:10px 20px; overflow:hidden; }
+  body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
+  body.tv .graphCard canvas { height:238px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:24px; bottom:28px;
-    width:1872px; height:206px; margin:0; gap:14px; z-index:35; }
+  body.tv #weekRow { position:absolute; left:16px; bottom:36px;
+    width:1888px; height:206px; margin:0; gap:12px; z-index:35; }
   body.tv .dayCard { padding:10px 4px 6px; border-radius:20px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
@@ -221,10 +221,10 @@
   body.tv #warnBody { font-size:46px; }
   body.tv #warnSub { font-size:42px; margin-top:36px; }
   body.tv[data-screen="rain"] #ytBox { display:none; }
-  body.tv #dots { width:1920px; bottom:8px; }
-  body.tv #updated { left:24px; top:auto; bottom:8px; font-size:18px; }
+  body.tv #dots { width:1920px; bottom:10px; }
+  body.tv #updated { left:16px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
   body.tv #tap { right:500px; top:auto; bottom:6px; font-size:18px; }
-  body.tv #voiceCredit { right:24px; bottom:8px; font-size:16px; }
+  body.tv #voiceCredit { right:16px; bottom:10px; font-size:16px; line-height:1.2; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -233,11 +233,11 @@
      moves constantly and runs on Japan time. Video only, no
      label. Muted autoplay; click for sound, so it never clashes
      with the voice chime. */
-  #ytBox { position:absolute; left:24px; top:112px; width:1240px;
-    height:698px; z-index:55; border-radius:16px; overflow:hidden;
+  #ytBox { position:absolute; left:16px; top:110px; width:1276px;
+    height:702px; z-index:55; border-radius:16px; overflow:hidden;
     border:3px solid rgba(255,255,255,.3);
     box-shadow:0 12px 40px rgba(0,0,0,.55); background:#000; }
-  #ytBox video { display:block; width:1240px; height:698px; border:0;
+  #ytBox video { display:block; width:1276px; height:702px; border:0;
     pointer-events:none; background:#000; object-fit:cover; }
   /* transparent shield: clicks land on the page (fullscreen + audio
      unlock for the whole page), never on the YouTube player, so the
@@ -370,9 +370,19 @@ function rgb(c,a){ return "rgba("+c[0]+","+c[1]+","+c[2]+","+(a==null?1:a)+")"; 
 function periodOf(h){ if(h>=22||h<6) return "nightmode"; if(h<10) return "morning";
   if(h<16) return "day"; if(h<19) return "evening"; return "night"; }
 function fit(){
+  if(TV){
+    /* TV: stretch to the exact viewport (separate X/Y scale) so
+       no black margins remain even before click-fullscreen, when
+       the browser tab strip makes the viewport shorter than
+       16:9. In fullscreen this is exactly 1:1. Slight vertical
+       squeeze in a windowed tab is preferable to margins
+       (2026-12-29, real TV photo). */
+    $("fit").style.transform =
+      "translate(-50%,-50%) scale("+(innerWidth/1920)+","+
+      (innerHeight/1080)+")";
+    return;
+  }
   var s = Math.min(innerWidth/DESIGN_W, innerHeight/1080);
-  /* TV: 100% scale, fill the whole screen; minimal internal
-     padding guards important text (2026-12-29) */
   $("fit").style.transform =
     "translate(-50%,-50%) scale("+s+")";
 }
