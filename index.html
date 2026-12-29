@@ -10368,15 +10368,26 @@ document.addEventListener("visibilitychange", function(){
   }
 });
 var escapeTried = false;
+/* TV mode: never requestFullscreen on click. Brave/Chromium casting
+   a tab can promote the page's video (YouTube iframe) to fullscreen
+   on the TV instead of the whole page (seen 2026-12-29 even with
+   the shield + fs=0). Click only unlocks audio; fullscreen is the
+   browser's own (F11) if wanted. Phone mode keeps tap-fullscreen. */
+if(TV) $("tap").textContent = "クリックで音声オン";
+document.addEventListener("dblclick", function(e){
+  if(TV) e.preventDefault();
+}, true);
 document.addEventListener("click", function(){
   if(window.top !== window.self && !escapeTried){
     escapeTried = true;
     try{ window.top.location.href = window.location.href; return; }
     catch(e){}
   }
-  var el = document.documentElement;
-  if(el.requestFullscreen) el.requestFullscreen().catch(function(){});
-  else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  if(!TV){
+    var el = document.documentElement;
+    if(el.requestFullscreen) el.requestFullscreen().catch(function(){});
+    else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  }
   requestWakeLock();
   unlockAudio();
   $("tap").style.display = "none";
