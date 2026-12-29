@@ -301,6 +301,37 @@
 <div id="scrollSpacer"></div>
 <script>
 "use strict";
+/* Self-update: this page polls config.json every 30s (phone and
+   TV alike). When Tatyana changes the design she bumps BOTH
+   PAGE_VERSION here and "version" in config.json in the same
+   push; a running page that sees a different version reloads
+   itself once (cache-busting query, other params preserved),
+   so neither the installed phone app nor the TV cast needs
+   re-sending / re-casting (2026-12-29). Loop guard: at most
+   one reload per version per 5 minutes (sessionStorage), so a
+   Pages propagation lag cannot spin; it retries after 5 min. */
+var PAGE_VERSION = "20261229ad";
+(function(){
+  function pollVersion(){
+    fetch("config.json?t=" + Date.now(), {cache:"no-store"})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(cfg){
+        if(!cfg || !cfg.version || cfg.version === PAGE_VERSION) return;
+        var key = "kaoruReload_" + cfg.version, last = 0;
+        try{ last = +sessionStorage.getItem(key) || 0; }catch(e){}
+        if(Date.now() - last < 5*60000) return;
+        try{ sessionStorage.setItem(key, String(Date.now())); }catch(e){}
+        var q = location.search.replace(/^\?/, "").split("&").filter(function(p){
+          return p && !/^(v|_v|_t)=/.test(p);
+        });
+        q.push("_v=" + encodeURIComponent(cfg.version));
+        q.push("_t=" + Date.now());
+        location.replace(location.pathname + "?" + q.join("&"));
+      }).catch(function(){});
+  }
+  setInterval(pollVersion, 30000);
+  pollVersion();
+})();
 var TV = /[?&]tv=1/.test(location.search);
 var DESIGN_W = TV ? 1920 : 2340;
 if(TV){
