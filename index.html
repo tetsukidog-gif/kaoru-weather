@@ -303,19 +303,21 @@ if(TV){
      iframe video and put it fullscreen on the TV the moment
      casting started (2026-12-29, Brave). disableRemotePlayback
      opts this element out of remoting, so the whole tab mirrors.
-     Stream: Weathernews LiVE (24h, Japanese, family-safe, always
-     moving); its Akamai HLS sends Access-Control-Allow-Origin:*
-     (checked 2026-12-29). Muted autoplay. */
+     Stream: NHK WORLD-JAPAN (24h official, Japan travel/food/
+     culture/news, family-safe, always moving, sound on click);
+     its HLS sends Access-Control-Allow-Origin:* on master,
+     variant and segments (checked 2026-12-29). Weathernews LiVE
+     was replaced at Tetsuki's request the same day.
+     Muted autoplay. */
   yt.innerHTML =
     '<video id="tvVideo" autoplay muted playsinline ' +
     'disableRemotePlayback controlsList="nofullscreen noremoteplayback" ' +
-    'title="Weathernews LiVE"></video>' +
+    'title="NHK WORLD-JAPAN"></video>' +
     '<div id="ytShield"></div>';
   (function(){
     var v = yt.querySelector("#tvVideo");
     v.disableRemotePlayback = true;
-    var src = "https://rch01e-alive-hls.akamaized.net/38fb45b25cdb05a1/" +
-      "out/v1/4e907bfabc684a1dae10df8431a84d21/index.m3u8";
+    var src = "https://masterpl.hls.nhkworld.jp/hls/w/live/master.m3u8";
     function play(){ var pr = v.play(); if(pr) pr.catch(function(){}); }
     function native(){ v.src = src; play(); }
     var sc = document.createElement("script");
