@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.9.0</div>
+  <div id="patchMark">Version 1.10.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bu";
+var PAGE_VERSION = "20261229bv";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -988,7 +988,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.9.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.10.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12391,7 +12391,7 @@ function filterNewsItems(cat, rawItems, maxAgeDays){
     var t = cleanTitle(it.title);
     var item = {title:t, source:sourceOf(it.title) || it.author || "",
       pub:it.pubDate || "",
-      detail:detailOf(it.description || it.content, t, sourceOf(it.title))};
+      detail:(function(){ try{ return detailOf(it.description || it.content, t, sourceOf(it.title)); }catch(e){ return ""; } })()};
     if(cat==="新店"){
       if(OPEN_WORDS.some(function(w){ return t.indexOf(w)>=0; }) &&
          NEAR.some(function(p){ return t.indexOf(p)>=0; }) && usable(t) &&
@@ -12407,7 +12407,7 @@ function filterNewsItems(cat, rawItems, maxAgeDays){
   out.sort(function(a,b){ return pubTime(b.pub)-pubTime(a.pub); });
   return out.slice(0,8);
 }
-function fetchCategoryDirect(cat, q, maxAgeDays, proxyIdx){
+function fetchCategoryDirect(cat, q, maxAgeDays, proxyIdx, reverse){
   /* Google News RSS XML via a CORS proxy. rss2json hit its
      daily limit on 2026-12-29 (429 until 00:00 UTC) and
      allorigins timed out / 500ed, leaving 福山/ネット/炎上/
@@ -12421,6 +12421,7 @@ function fetchCategoryDirect(cat, q, maxAgeDays, proxyIdx){
     "https://corsproxy.site/?"+encodeURIComponent(rss),
     "https://api.allorigins.win/raw?url="+encodeURIComponent(rss)
   ];
+  if(reverse) proxies.reverse(); /* retry rounds try the other route first */
   var idx = proxyIdx || 0;
   if(idx >= proxies.length) return Promise.resolve([]);
   var url = proxies[idx];
@@ -12440,16 +12441,16 @@ function fetchCategoryDirect(cat, q, maxAgeDays, proxyIdx){
     }
     var items = filterNewsItems(cat, raw, maxAgeDays);
     if(items.length) return items;
-    return fetchCategoryDirect(cat, q, maxAgeDays, idx+1);
+    return fetchCategoryDirect(cat, q, maxAgeDays, idx+1, reverse);
   }).catch(function(){
-    return fetchCategoryDirect(cat, q, maxAgeDays, idx+1);
+    return fetchCategoryDirect(cat, q, maxAgeDays, idx+1, reverse);
   });
 }
-function fetchCategory(cat, q, retry, maxAgeDays){
+function fetchCategory(cat, q, retry, maxAgeDays, reverse){
   var topic = cat==="全国" ? "NATION" : cat==="ワールド" ? "WORLD" : null;
   /* Direct XML via CORS proxy first (fast, no daily limit);
      rss2json only if that yields nothing. */
-  return fetchCategoryDirect(cat, q, maxAgeDays).then(function(items){
+  return fetchCategoryDirect(cat, q, maxAgeDays, 0, reverse).then(function(items){
     if(items.length) return items;
     var url = "https://api.rss2json.com/v1/api.json?rss_url="+
       encodeURIComponent(rssUrl(q, topic));
@@ -12678,7 +12679,11 @@ function fetchNews(){
      never erases a cached category. */
   var PRIORITY = ["炎上","ゴシップ","ネット","福山"];
   var order = NEWS_QUERIES.slice().sort(function(a,b){
-    return (PRIORITY.indexOf(b[0])>=0) - (PRIORITY.indexOf(a[0])>=0);
+    var pa = PRIORITY.indexOf(a[0]), pb = PRIORITY.indexOf(b[0]);
+    if(pa>=0 && pb>=0) return pa-pb;
+    if(pa>=0) return -1;
+    if(pb>=0) return 1;
+    return 0;
   });
   var merged = {};
   NEWS_QUERIES.forEach(function(cq){
@@ -12709,11 +12714,44 @@ function fetchNews(){
               lastNewsByCat = merged;
               renderNews(merged);
             }
-            if(--retryPending === 0) saveNews();
+            if(--retryPending === 0) retryEmpty(1);
           });
       }, idx*900);
     });
-    if(!retryPending) saveNews();
+    if(!retryPending) retryEmpty(1);
+  }
+  /* A category that never lands (proxy rate-limit / timeout on
+     both routes, phone+TV fetching at once) used to stay on
+     ニュース取得中 until the next 15-min cycle, while cached
+     categories looked fine -- 炎上 on 2026-12-29 20:09. Retry
+     empty categories twice more, 20s/40s later, with alternate
+     queries and the proxy order reversed. */
+  var ALT_QUERIES = {
+    "炎上":["炎上 話題 when:3d","SNS 炎上 when:3d"],
+    "ネット":["ネット 話題 when:3d","SNS 話題 when:3d"],
+    "ゴシップ":["芸能 話題 when:3d","芸能 スキャンダル when:3d"],
+    "福山":["福山 when:3d","福山市 when:7d"]
+  };
+  function retryEmpty(round){
+    var empty = NEWS_QUERIES.filter(function(cq){
+      return !(merged[cq[0]] && merged[cq[0]].length);
+    });
+    if(!empty.length || round > 2){ saveNews(); return; }
+    var left = empty.length;
+    empty.forEach(function(cq, idx){
+      setTimeout(function(){
+        var alt = (ALT_QUERIES[cq[0]] || [])[round-1];
+        fetchCategory(cq[0], alt || cq[1], 0, alt ? 3 : undefined,
+                      round % 2 === 1).then(function(items){
+          if(items.length){
+            merged[cq[0]] = items;
+            lastNewsByCat = merged;
+            renderNews(merged);
+          }
+          if(--left === 0) retryEmpty(round+1);
+        });
+      }, round*20000 + idx*1500);
+    });
   }
   function saveNews(){
     var total = 0;
@@ -12727,6 +12765,7 @@ function fetchNews(){
       });
     }
   }
+  var jitter = Math.floor(Math.random()*4000);
   order.forEach(function(cq, idx){
     setTimeout(function(){
       fetchCategory(cq[0], cq[1]).then(function(items){
@@ -12737,7 +12776,7 @@ function fetchNews(){
         }
         finishOne();
       });
-    }, idx*900);
+    }, jitter + idx*1100);
   });
 }
 var lastNewsByCat = {};
