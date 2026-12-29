@@ -8,6 +8,20 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>かおる専用機 天気表示（画面切り替え型B）</title>
+<script>
+/* TV shell: a self-update reload exits fullscreen (browser
+   spec: requestFullscreen needs a user gesture, and reload
+   drops it). So the cast tab loads tv.html, a thin shell that
+   stays fullscreen while the real page runs in an iframe and
+   reloads itself inside it on updates (2026-12-29). */
+(function(){
+  var q = location.search;
+  if(/[?&]tv=1/.test(q) && !/[?&]inner=1/.test(q) &&
+     window.top === window.self){
+    location.replace("tv.html" + q);
+  }
+})();
+</script>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { width:100%; height:100%; overflow:hidden; background:#05070a;
@@ -330,7 +344,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.0.6</div>
+  <div id="patchMark">Version 1.0.7</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -345,7 +359,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229aw";
+var PAGE_VERSION = "20261229ax";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -650,7 +664,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.0.6 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.0.7 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -9687,7 +9701,7 @@ function renderNewsLayout(animate){
 }
 /* 3s per main x 7 = 21s, matching the news screen duration.
    Restarted on entering the news screen so the main cycle
-   (Fukuyama first) aligns with the 21s showing. */
+   (Fukuyama first) aligns with the 49s showing. */
 function startNewsRotation(){
   clearInterval(newsTimer);
   if(HOLD) return;
@@ -9697,7 +9711,7 @@ function startNewsRotation(){
     if(!newsCards.length) return;
     newsMainIdx = (newsMainIdx + 1) % newsCards.length;
     renderNewsLayout(true);
-  }, 3000);
+  }, 7000);
 }
 function stopNewsRotation(){ clearInterval(newsTimer); newsTimer = null; }
 function fetchNews(){
@@ -9732,12 +9746,12 @@ try{
 }catch(e){}
 
 /* ---------- screen rotation (pattern B) ----------
-   Normal: B1 news (21s: main headline rotates 3s x 7)
-   <-> B2 weekly/graph (15s), slide.
+   Normal: B1 news (21s: main headline rotates 7s x 7)
+   <-> B2 weekly/graph (20s), slide.
    Rain approaching: B3 interrupt for 45s, then back to the
    screen that was showing; at most one interrupt per 30 min
    so news is not hidden for hours while it keeps raining. */
-var SCREEN_MS = [21000, 15000], INTERRUPT_MS = 45000,
+var SCREEN_MS = [49000, 20000], INTERRUPT_MS = 45000,
     INTERRUPT_COOLDOWN_MS = 30*60000;
 var curScreen = 0; /* 0 news, 1 week, 2 rain */
 var resumeScreen = 0, rotateTimer = null, lastInterruptAt = 0;
@@ -9937,6 +9951,15 @@ document.addEventListener("dblclick", function(e){
   if(TV) e.preventDefault();
 }, true);
 document.addEventListener("click", function(){
+  if(TV && /[?&]inner=1/.test(location.search)){
+    /* Inside the tv.html shell: ask the shell to fullscreen
+       (it survives our self-update reloads); do not escape
+       the iframe or fullscreen ourselves. */
+    try{ parent.postMessage("kaoru-fullscreen", location.origin); }catch(e){}
+    requestWakeLock(); unlockAudio();
+    setTimeout(updateTapHint, 600);
+    return;
+  }
   if(window.top !== window.self && !escapeTried){
     escapeTried = true;
     try{ window.top.location.href = window.location.href; return; }

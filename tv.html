@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>かおる専用機 テレビ表示</title>
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#05070a}
+  iframe{border:0;width:100%;height:100%;display:block}
+  #hint{position:fixed;right:24px;bottom:18px;z-index:2;color:rgba(255,255,255,.75);
+    background:rgba(6,8,12,.55);padding:10px 22px;border-radius:999px;
+    font-family:"Noto Sans CJK JP","Yu Gothic",sans-serif;font-size:20px;pointer-events:none}
+</style>
+</head>
+<body>
+<iframe id="inner" allow="autoplay; fullscreen" allowfullscreen></iframe>
+<div id="hint">クリックで全画面</div>
+<script>
+"use strict";
+/* Thin shell for the Chromecast tab (2026-12-29): this page
+   holds fullscreen; the real display runs in the iframe and
+   reloads itself there on self-updates, so fullscreen is not
+   lost when the design changes. requestFullscreen needs a
+   user gesture, so the first click (here or forwarded from
+   the iframe) enters fullscreen; after that updates need no
+   tap. */
+var q = location.search.replace(/^\?/, "").split("&").filter(function(p){
+  return p && !/^(inner|_v|_t)=/.test(p);
+});
+if(q.indexOf("tv=1") < 0) q.push("tv=1");
+q.push("inner=1");
+document.getElementById("inner").src = "index.html?" + q.join("&");
+function goFullscreen(){
+  if(document.fullscreenElement) return;
+  var el = document.documentElement;
+  if(el.requestFullscreen){
+    var pr = el.requestFullscreen();
+    if(pr && pr.catch) pr.catch(function(){});
+  }
+}
+document.addEventListener("click", goFullscreen);
+document.addEventListener("keydown", goFullscreen);
+addEventListener("message", function(e){
+  if(e.origin === location.origin && e.data === "kaoru-fullscreen")
+    goFullscreen();
+});
+document.addEventListener("fullscreenchange", function(){
+  document.getElementById("hint").style.display =
+    document.fullscreenElement ? "none" : "";
+});
+</script>
+</body>
+</html>
