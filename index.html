@@ -91,7 +91,7 @@
   /* B1: one big main bubble (Fukuyama first) + 6 chat bubbles.
      Grid was hard to read (2026-12-29); small radar removed,
      rain radar still shows big on the B3 interrupt screen. */
-  #newsGrid { display:grid; grid-template-columns:1020px 1fr; gap:36px;
+  #newsGrid { display:grid; grid-template-columns:1140px 1fr; gap:32px;
     height:100%; }
   .newsMain { position:relative; display:flex; flex-direction:column;
     justify-content:center; gap:30px; padding:48px 60px 64px;
@@ -245,21 +245,24 @@
      flex:2.5/center the chip+headline+detail+meta exceeded the
      card and justify-content:center clipped the chip at the top
      ("ワールド" cut off, 2026-12-29 TV photo). */
-  body.tv .newsMain { flex:3.1; background:rgba(52,74,104,.92);
+  body.tv .newsMain { flex:3.8; background:rgba(52,74,104,.92);
     border-color:rgba(255,214,92,.55); flex-direction:column;
     align-items:flex-start; justify-content:flex-start; gap:6px;
     padding:10px 22px 14px; }
+  /* Detail 2 lines on TV: 1 line truncated the summary/related
+     headline mid-sentence and the story content was unclear
+     (2026-12-29). Main card flex:3.1 has room for it. */
   body.tv .newsMain .newsDetail { font-size:20px; line-height:1.25;
-    padding-top:5px; -webkit-line-clamp:1; }
+    padding-top:5px; -webkit-line-clamp:3; }
   body.tv .newsMain .newsMeta { font-size:18px; line-height:1.2; }
   body.tv .newsMain .newsProgress { height:5px; }
   body.tv .newsMain .chip, body.tv .newsBubble .chip { flex:none;
     min-width:118px; text-align:center; font-size:30px; padding:5px 6px;
     line-height:1.15; }
   body.tv .newsMain .chip { font-size:26px; padding:4px 18px; }
-  body.tv .newsMain .headline { font-size:30px; line-height:1.15;
+  body.tv .newsMain .headline { font-size:28px; line-height:1.15;
     -webkit-line-clamp:2; }
-  body.tv .newsBubble .headline { font-size:28px; line-height:1.15;
+  body.tv .newsBubble .headline { font-size:25px; line-height:1.15;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
   body.tv #graphRow { margin-left:1296px; grid-template-columns:1fr;
@@ -377,7 +380,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.1.2</div>
+  <div id="patchMark">Version 1.1.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -392,7 +395,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ba";
+var PAGE_VERSION = "20261229bb";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -718,7 +721,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.1.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.1.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -9625,13 +9628,19 @@ function detailOf(desc, title, source){
   if(!desc) return "";
   var doc = new DOMParser().parseFromString(desc, "text/html");
   var links = [], seen = {};
+  /* Skip related headlines that merely repeat the main one
+     (same opening): they added no content and made the story
+     harder to grasp (2026-12-29). */
+  var head = title.replace(/[\s　]/g,"").slice(0,12);
   Array.prototype.forEach.call(doc.querySelectorAll("a"), function(a){
     var t = cleanTitle(a.textContent);
-    if(t.length>=10 && t!==title && !seen[t] && !isWeatherForecast(t)){
+    var flat = t.replace(/[\s　]/g,"");
+    if(t.length>=10 && t!==title && flat.indexOf(head)<0 &&
+       !seen[t] && !isWeatherForecast(t)){
       seen[t]=1; links.push(t);
     }
   });
-  if(links.length) return "関連：" + links.slice(0,2).join(" ／ ");
+  if(links.length) return "関連見出し：" + links[0];
   var text = (doc.body ? doc.body.textContent : "")
     .replace(/\s+/g," ").trim();
   if(source) text = text.replace(source,"").trim();
