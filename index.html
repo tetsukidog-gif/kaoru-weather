@@ -248,9 +248,9 @@
   #voiceCredit { position:absolute; right:16px; bottom:6px; z-index:70;
     font-size:20px; color:rgba(201,210,220,.5); }
   /* self-update test mark (2026-12-29, remove later) */
-  #testMark { position:absolute; left:16px; bottom:6px; z-index:70;
-    font-size:28px; font-weight:bold; color:#ffd54a;
-    background:rgba(0,0,0,.45); padding:4px 14px; border-radius:999px; }
+  #testMark { position:absolute; left:56px; bottom:64px; z-index:999;
+    font-size:44px; font-weight:bold; color:#ffd54a;
+    background:rgba(0,0,0,.65); padding:6px 22px; border-radius:999px; }
 </style>
 </head>
 <body>
@@ -301,7 +301,7 @@
   </div>
   <div id="tap">タップで全画面</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
-  <div id="testMark">更新テスト ae</div>
+  <div id="testMark">更新テスト af</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
 <script>
@@ -315,16 +315,47 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ae";
+var PAGE_VERSION = "20261229af";
 (function(){
+  /* config.json path: resolve against the repo dir even if the
+     page URL has no trailing slash (installed start_url "./"
+     normally gives /kaoru-weather/, but be safe). */
+  var m = location.pathname.match(/^(.*\/kaoru-weather)(\/|$)/);
+  var CONFIG_URL = m ? m[1] + "/config.json" : "config.json";
+  function checkAnnounce(cfg){
+    /* Announce trigger: Tatyana sets "announce" in config.json to
+       the current epoch ms; a running page that sees a fresh
+       (<10 min old), not-yet-played value plays the whisper
+       announcement once (2026-12-29, on request). Stored in
+       localStorage so reloads / later opens do not replay it. */
+    var at = +cfg.announce || 0;
+    if(!at) return;
+    var seen = 0;
+    try{ seen = +localStorage.getItem("kaoruAnnounceSeen") || 0; }catch(e){}
+    if(at <= seen) return;
+    try{ localStorage.setItem("kaoruAnnounceSeen", String(at)); }catch(e){}
+    if(Date.now() - at > 10*60000) return; /* stale trigger */
+    if(typeof tryAutoUnlockAudio === "function") tryAutoUnlockAudio();
+    setTimeout(function(){
+      if(typeof playChime === "function"){
+        try{ lastChimeAt = Date.now(); }catch(e){}
+        playChime();
+      }
+    }, 600);
+  }
   function pollVersion(){
-    fetch("config.json?t=" + Date.now(), {cache:"no-store"})
+    fetch(CONFIG_URL + "?t=" + Date.now(), {cache:"no-store"})
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(cfg){
-        if(!cfg || !cfg.version || cfg.version === PAGE_VERSION) return;
+        if(!cfg) return;
+        checkAnnounce(cfg);
+        if(!cfg.version || cfg.version === PAGE_VERSION) return;
         var key = "kaoruReload_" + cfg.version, last = 0;
         try{ last = +sessionStorage.getItem(key) || 0; }catch(e){}
-        if(Date.now() - last < 5*60000) return;
+        /* Loop guard 45s (was 5 min: if a reload landed on a
+           stale cached copy, the page then sat on the old
+           version for 5 minutes and looked un-updated). */
+        if(Date.now() - last < 45000) return;
         try{ sessionStorage.setItem(key, String(Date.now())); }catch(e){}
         var q = location.search.replace(/^\?/, "").split("&").filter(function(p){
           return p && !/^(v|_v|_t)=/.test(p);
@@ -334,7 +365,12 @@ var PAGE_VERSION = "20261229ae";
         location.replace(location.pathname + "?" + q.join("&"));
       }).catch(function(){});
   }
-  setInterval(pollVersion, 30000);
+  setInterval(pollVersion, 10000);
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState === "visible") pollVersion();
+  });
+  addEventListener("focus", pollVersion);
+  addEventListener("online", pollVersion);
   pollVersion();
 })();
 var TV = /[?&]tv=1/.test(location.search);
@@ -9240,7 +9276,9 @@ if(!TV && !DUMMY && !isStandaloneFS()){
 /* Service worker: enables home-screen install (fullscreen launch).
    Network-first so page updates are never stuck in cache. */
 if("serviceWorker" in navigator && location.protocol === "https:" && !DUMMY){
-  navigator.serviceWorker.register("sw.js").catch(function(){});
+  navigator.serviceWorker.register("sw.js", {updateViaCache:"none"})
+    .then(function(reg){ if(reg && reg.update) reg.update().catch(function(){}); })
+    .catch(function(){});
 }
 </script>
 </body>
