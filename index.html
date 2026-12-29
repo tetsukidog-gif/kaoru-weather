@@ -547,7 +547,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.8.0</div>
+  <div id="patchMark">Version 1.8.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -562,7 +562,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bp";
+var PAGE_VERSION = "20261229bq";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -985,7 +985,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.8.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.8.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12299,13 +12299,24 @@ function filterNewsItems(cat, rawItems, maxAgeDays){
   out.sort(function(a,b){ return pubTime(b.pub)-pubTime(a.pub); });
   return out.slice(0,8);
 }
-function fetchCategoryDirect(cat, q, maxAgeDays){
-  /* Fallback when rss2json rate-limits (429): Google News RSS
-     XML via allorigins (CORS allowed, verified 2026-12-29). */
+function fetchCategoryDirect(cat, q, maxAgeDays, proxyIdx){
+  /* Google News RSS XML via a CORS proxy. rss2json hit its
+     daily limit on 2026-12-29 (429 until 00:00 UTC) and
+     allorigins timed out / 500ed, leaving 福山/ネット/炎上/
+     ゴシップ stuck on ニュース取得中. corsproxy.site answered
+     200 + CORS * in ~1s for all 9 categories (verified
+     2026-12-29 19:15 JST), so it is first; allorigins raw
+     and get remain as fallbacks. */
   var topic = cat==="全国" ? "NATION" : cat==="ワールド" ? "WORLD" : null;
-  var url = "https://api.allorigins.win/raw?url="+
-    encodeURIComponent(rssUrl(q, topic));
-  return fetchTimeout(url, 12000).then(function(r){
+  var rss = rssUrl(q, topic);
+  var proxies = [
+    "https://corsproxy.site/?"+encodeURIComponent(rss),
+    "https://api.allorigins.win/raw?url="+encodeURIComponent(rss)
+  ];
+  var idx = proxyIdx || 0;
+  if(idx >= proxies.length) return Promise.resolve([]);
+  var url = proxies[idx];
+  return fetchTimeout(url, idx===0 ? 10000 : 15000).then(function(r){
     if(!r.ok) throw new Error("http "+r.status);
     return r.text();
   }).then(function(xml){
@@ -12319,22 +12330,27 @@ function fetchCategoryDirect(cat, q, maxAgeDays){
       raw.push({title:txt("title"), pubDate:txt("pubDate"),
         description:txt("description"), author:""});
     }
-    return filterNewsItems(cat, raw, maxAgeDays);
-  }).catch(function(){ return []; });
+    var items = filterNewsItems(cat, raw, maxAgeDays);
+    if(items.length) return items;
+    return fetchCategoryDirect(cat, q, maxAgeDays, idx+1);
+  }).catch(function(){
+    return fetchCategoryDirect(cat, q, maxAgeDays, idx+1);
+  });
 }
 function fetchCategory(cat, q, retry, maxAgeDays){
   var topic = cat==="全国" ? "NATION" : cat==="ワールド" ? "WORLD" : null;
-  var url = "https://api.rss2json.com/v1/api.json?rss_url="+
-    encodeURIComponent(rssUrl(q, topic));
-  return fetchTimeout(url, 9000).then(function(r){
-    if(!r.ok) throw new Error("http "+r.status);
-    return r.json();
-  }).then(function(d){
-    var items = filterNewsItems(cat, d.items||[], maxAgeDays);
+  /* Direct XML via CORS proxy first (fast, no daily limit);
+     rss2json only if that yields nothing. */
+  return fetchCategoryDirect(cat, q, maxAgeDays).then(function(items){
     if(items.length) return items;
-    return fetchCategoryDirect(cat, q, maxAgeDays);
-  }).catch(function(){
-    return fetchCategoryDirect(cat, q, maxAgeDays);
+    var url = "https://api.rss2json.com/v1/api.json?rss_url="+
+      encodeURIComponent(rssUrl(q, topic));
+    return fetchTimeout(url, 9000).then(function(r){
+      if(!r.ok) throw new Error("http "+r.status);
+      return r.json();
+    }).then(function(d){
+      return filterNewsItems(cat, d.items||[], maxAgeDays);
+    }).catch(function(){ return []; });
   });
 }
 function fetchNhkFallback(){
