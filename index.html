@@ -252,6 +252,10 @@
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
   #voiceCredit { position:absolute; right:16px; bottom:6px; z-index:70;
     font-size:20px; color:rgba(201,210,220,.5); }
+  /* patch label: small, bottom-right above the credit */
+  #patchMark { position:absolute; right:16px; bottom:36px; z-index:70;
+    font-size:18px; color:rgba(201,210,220,.45); }
+  body.tv #patchMark { right:32px; bottom:32px; font-size:15px; }
 </style>
 </head>
 <body>
@@ -301,6 +305,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
+  <div id="patchMark">ぱっち1.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -315,7 +320,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229al";
+var PAGE_VERSION = "20261229am";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
