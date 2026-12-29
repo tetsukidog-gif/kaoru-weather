@@ -38,8 +38,15 @@ function goFullscreen(){
     if(pr && pr.catch) pr.catch(function(){});
   }
 }
-document.addEventListener("click", goFullscreen);
-document.addEventListener("keydown", goFullscreen);
+function pokeInner(){
+  /* Any shell gesture also asks the inner display to unmute:
+     the fullscreen click should double as the sound unlock,
+     so no second tap is needed (2026-12-29). */
+  try{ document.getElementById("inner").contentWindow
+    .postMessage("kaoru-sound-on", location.origin); }catch(e){}
+}
+document.addEventListener("click", function(){ goFullscreen(); pokeInner(); });
+document.addEventListener("keydown", function(){ goFullscreen(); pokeInner(); });
 addEventListener("message", function(e){
   if(e.origin === location.origin && e.data === "kaoru-fullscreen")
     goFullscreen();

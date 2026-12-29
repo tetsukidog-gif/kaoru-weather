@@ -380,7 +380,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.1.4</div>
+  <div id="patchMark">Version 1.1.5</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -395,7 +395,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bc";
+var PAGE_VERSION = "20261229bd";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -550,20 +550,85 @@ if(TV){
     var loadStartedAt = 0, retryTimer = null, statusEl =
       yt.querySelector("#ytStatus");
     function setStatus(t){ if(statusEl) statusEl.textContent = t; }
-    function play(){
-      /* Tapless sound, best effort (2026-12-29): if sound was
-         turned on before, try audible autoplay on (re)load;
-         browsers allow it only with enough site engagement.
-         If blocked, fall back to muted so the picture plays. */
-      var wantSound = false;
-      try{ wantSound = localStorage.getItem("kaoruTvSound")==="1"; }catch(e){}
-      if(wantSound){ v.muted = false; v.volume = 0.5; }
-      var pr = v.play();
-      if(pr) pr.catch(function(){
-        if(!v.muted){ v.muted = true; var p2 = v.play();
-          if(p2) p2.catch(function(){}); }
-      });
+    /* Tapless sound, maximum effort (2026-12-29): Tetsuki
+       does not want to tap for sound. Chrome/Brave only allow
+       audible autoplay after interaction with the domain, a
+       high Media Engagement Index, an installed PWA, or a
+       per-site Autoplay permission (Brave) -- a page cannot
+       grant itself that permission. So: always TRY audible
+       first (not only when a previous tap was recorded),
+       fall back to muted so the picture never stops, then
+       keep re-trying to unmute whenever the browser signals
+       it may now be allowed (autoplay-policy API,
+       hasBeenActive, visibility return, shell click forwarded
+       as a message). Unmute attempts are gated so a blocked
+       attempt cannot pause the picture repeatedly. */
+    var soundOn = false, unmuteTimer = null, unmuteTries = 0;
+    function markSoundOn(){
+      soundOn = true;
+      try{ localStorage.setItem("kaoruTvSound","1"); }catch(e){}
+      if(typeof enableTvVideoSound === "function") enableTvVideoSound();
+      if(typeof updateTapHint === "function") updateTapHint();
     }
+    function autoplayAllowed(){
+      try{
+        if(navigator.getAutoplayPolicy){
+          var pol = navigator.getAutoplayPolicy("mediaelement");
+          if(pol === "allowed") return true;
+          if(pol === "allowed-muted" || pol === "disallowed")
+            return false;
+        }
+      }catch(e){}
+      try{
+        if(navigator.userActivation &&
+           navigator.userActivation.hasBeenActive) return true;
+      }catch(e){}
+      return null; /* unknown: worth one careful try */
+    }
+    function tryUnmute(force){
+      if(soundOn || !v.muted || v.paused || v.readyState < 3) return;
+      if(!force && autoplayAllowed() === false) return;
+      v.volume = 0.5; v.muted = false;
+      setTimeout(function(){
+        if(!v.muted && !v.paused){ markSoundOn(); return; }
+        /* Blocked unmute paused it: restore picture at once. */
+        v.muted = true;
+        var p2 = v.play(); if(p2) p2.catch(function(){});
+      }, 600);
+    }
+    function scheduleUnmute(){
+      if(unmuteTimer || soundOn) return;
+      unmuteTimer = setInterval(function(){
+        if(soundOn){ clearInterval(unmuteTimer); unmuteTimer = null; return; }
+        unmuteTries++;
+        /* Frequent checks early (permission may arrive via the
+           shell click / MEI), then back off; gated attempts do
+           not touch the element while policy says muted-only. */
+        tryUnmute(unmuteTries === 1);
+        if(unmuteTries > 60){ clearInterval(unmuteTimer); unmuteTimer = null; }
+      }, 5000);
+    }
+    function play(){
+      if(!v.paused && v.muted && !soundOn){ tryUnmute(false); return; }
+      if(!v.paused && !v.muted){ markSoundOn(); return; }
+      v.volume = 0.5; v.muted = false;
+      var pr = v.play();
+      if(pr) pr.then(function(){
+        if(!v.muted) markSoundOn();
+      }).catch(function(){
+        v.muted = true;
+        var p2 = v.play(); if(p2) p2.catch(function(){});
+        scheduleUnmute();
+      });
+      scheduleUnmute();
+    }
+    addEventListener("message", function(e){
+      if(e.origin === location.origin &&
+         e.data === "kaoru-sound-on") tryUnmute(true);
+    });
+    document.addEventListener("visibilitychange", function(){
+      if(document.visibilityState === "visible") tryUnmute(false);
+    });
     function load(i){
       idx = ((i % CHANNELS.length) + CHANNELS.length) % CHANNELS.length;
       var ch = CHANNELS[idx];
@@ -746,7 +811,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.1.4 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.1.5 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -8923,16 +8988,19 @@ var CHIME_VOLUME = 0.2125, COUNTDOWN_VOLUME = 0.225;
    While an announcement plays, duck it to 0.08 so the voice
    stays clear, then restore. Phone mode has no video. */
 var TV_VIDEO_VOLUME = 0.5, TV_VIDEO_DUCK = 0.08;
-var tvSoundOn = false, tvDucked = false;
+var tvSoundOn = true, tvDucked = false; /* TV: sound wanted by default (2026-12-29) */
 function tvVideoEl(){ return TV ? document.getElementById("tvVideo") : null; }
 function applyTvVideoVolume(){
   var v = tvVideoEl(); if(!v) return;
   v.volume = tvDucked ? TV_VIDEO_DUCK : TV_VIDEO_VOLUME;
-  v.muted = !tvSoundOn;
+  if(!tvSoundOn) v.muted = true;
+  else if(!v.muted) v.muted = false; /* never re-mute audible playback */
 }
 function enableTvVideoSound(){
   if(!TV) return;
-  tvSoundOn = true; applyTvVideoVolume();
+  tvSoundOn = true;
+  var vv = tvVideoEl(); if(vv){ vv.muted = false; }
+  applyTvVideoVolume();
   try{ localStorage.setItem("kaoruTvSound","1"); }catch(e){}
   var v = tvVideoEl();
   if(v && v.paused){ var pr = v.play(); if(pr) pr.catch(function(){}); }
@@ -9049,10 +9117,11 @@ function isStandaloneFS(){
 }
 function updateTapHint(forceShow){
   var el = $("tap"); if(!el) return;
-  if(TV){ el.textContent = isStandaloneFS() ? "クリックで音声オン"
+  if(TV){ var vv = tvVideoEl();
+    var audible = vv && !vv.muted && !vv.paused;
+    el.textContent = isStandaloneFS() ? "クリックで音声オン"
       : "クリックで全画面・音声オン";
-    el.style.display = isStandaloneFS() && audioUnlocked && !forceShow
-      ? "none" : ""; return; }
+    el.style.display = audible && !forceShow ? "none" : ""; return; }
   if(isStandaloneFS() && audioUnlocked && !forceShow){
     el.style.display = "none"; return;
   }
@@ -9071,7 +9140,7 @@ function tryAutoUnlockAudio(){
   }catch(e){ return; }
   var check = function(){
     if(audioCtx && audioCtx.state === "running"){
-      audioUnlocked = true; updateTapHint();
+      audioUnlocked = true; enableTvVideoSound(); updateTapHint();
     }
   };
   if(audioCtx.state === "running"){ check(); return; }
@@ -9086,7 +9155,8 @@ function tryAutoUnlockAudio(){
     probe.volume = 0.01;
     var pp = probe.play();
     if(pp && pp.then) pp.then(function(){
-      probe.pause(); audioUnlocked = true; updateTapHint();
+      probe.pause(); audioUnlocked = true;
+      enableTvVideoSound(); updateTapHint();
     }).catch(function(){});
   }catch(e){}
 }
