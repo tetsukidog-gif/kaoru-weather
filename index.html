@@ -311,8 +311,7 @@ if(TV){
      iframe video and put it fullscreen on the TV the moment
      casting started (2026-12-29, Brave). disableRemotePlayback
      opts this element out of remoting, so the whole tab mirrors.
-     Stream: NHK WORLD-JAPAN (24h official, Japan travel/food/
-     culture/news, family-safe, always moving, sound on click);
+     Streams: Japanese channels, auto-rotating (see below);
      its HLS sends Access-Control-Allow-Origin:* on master,
      variant and segments (checked 2026-12-29). Weathernews LiVE
      was replaced at Tetsuki's request the same day.
@@ -320,31 +319,93 @@ if(TV){
   yt.innerHTML =
     '<video id="tvVideo" autoplay muted playsinline ' +
     'disableRemotePlayback controlsList="nofullscreen noremoteplayback" ' +
-    'title="NHK WORLD-JAPAN"></video>' +
+    'title="テレビ映像"></video>' +
     '<div id="ytShield"></div>';
   (function(){
     var v = yt.querySelector("#tvVideo");
     v.disableRemotePlayback = true;
-    var src = "https://masterpl.hls.nhkworld.jp/hls/w/live/master.m3u8";
+    /* Japanese channels only (English news and Weathernews were
+       rejected 2026-12-29). All direct HLS with
+       Access-Control-Allow-Origin:* (checked 2026-12-29):
+       NHK World Premium (Japanese main audio), Shop Channel,
+       GSTV. Auto-rotate every 12 minutes so casting never needs
+       redoing; config.json on the same Pages site can pin a
+       channel ("channel":"nhk-premium"|"shop"|"gstv") or return
+       to "auto" -- the page polls it every 30s, so Tatyana can
+       change the programme on request without re-casting. */
+    var CHANNELS = [
+      {id:"nhk-premium", name:"NHKワールド・プレミアム",
+       src:"https://media-tyo.hls.nhkworld.jp/hls/wp/live/master.m3u8"},
+      {id:"shop", name:"ショップチャンネル",
+       src:"https://stream3.shopch.jp/HLS/master.m3u8"},
+      {id:"gstv", name:"GSTV",
+       src:"https://japaneast.av.mk.io/mediakindcdn-mediakind/" +
+           "ca01a143-f823-4432-b670-c22ff9643ce4/index.qfm/" +
+           "manifest(format=m3u8-cmaf)"}
+    ];
+    var ROTATE_MS = 12*60000;
+    var idx = 0, pinned = null, hls = null, hlsReady = false;
+    var lastProgressAt = Date.now(), lastTime = 0, failures = 0;
     function play(){ var pr = v.play(); if(pr) pr.catch(function(){}); }
-    function native(){ v.src = src; play(); }
-    var sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js";
-    sc.onload = function(){
-      if(window.Hls && Hls.isSupported()){
-        var hls = new Hls({capLevelToPlayerSize:true});
-        hls.loadSource(src); hls.attachMedia(v);
+    function load(i){
+      idx = ((i % CHANNELS.length) + CHANNELS.length) % CHANNELS.length;
+      var ch = CHANNELS[idx];
+      v.title = ch.name;
+      lastProgressAt = Date.now(); lastTime = 0;
+      if(hls){ try{ hls.destroy(); }catch(e){} hls = null; }
+      if(hlsReady && window.Hls && Hls.isSupported()){
+        hls = new Hls({capLevelToPlayerSize:true});
+        hls.loadSource(ch.src); hls.attachMedia(v);
         hls.on(Hls.Events.MANIFEST_PARSED, play);
         hls.on(Hls.Events.ERROR, function(ev, d){
           if(!d.fatal) return;
-          if(d.type === Hls.ErrorTypes.NETWORK_ERROR)
-            setTimeout(function(){ hls.startLoad(); }, 5000);
-          else if(d.type === Hls.ErrorTypes.MEDIA_ERROR)
-            hls.recoverMediaError();
+          if(d.type === Hls.ErrorTypes.MEDIA_ERROR){
+            try{ hls.recoverMediaError(); return; }catch(e){}
+          }
+          nextChannel();
         });
-      } else native();
-    };
-    sc.onerror = native;
+      } else {
+        v.src = ch.src; play();
+      }
+    }
+    function nextChannel(){
+      failures++;
+      load(idx + 1);
+    }
+    v.addEventListener("timeupdate", function(){
+      if(v.currentTime !== lastTime){
+        lastTime = v.currentTime; lastProgressAt = Date.now();
+        failures = 0;
+      }
+    });
+    v.addEventListener("error", function(){ nextChannel(); }, true);
+    /* stall watchdog: no progress for 25s -> next channel */
+    setInterval(function(){
+      if(Date.now() - lastProgressAt > 25000) nextChannel();
+    }, 5000);
+    /* auto-rotate unless pinned by config */
+    setInterval(function(){ if(!pinned) load(idx + 1); }, ROTATE_MS);
+    /* config poll: {"channel":"auto"|"nhk-premium"|"shop"|"gstv"} */
+    function pollConfig(){
+      fetch("config.json?t=" + Date.now(), {cache:"no-store"})
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(cfg){
+          if(!cfg) return;
+          var want = cfg.channel || "auto";
+          if(want === "auto"){ pinned = null; return; }
+          for(var i = 0; i < CHANNELS.length; i++){
+            if(CHANNELS[i].id === want){
+              if(pinned !== want || idx !== i){ pinned = want; load(i); }
+              return;
+            }
+          }
+        }).catch(function(){});
+    }
+    setInterval(pollConfig, 30000);
+    var sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js";
+    sc.onload = function(){ hlsReady = true; load(idx); pollConfig(); };
+    sc.onerror = function(){ load(idx); pollConfig(); };
     document.head.appendChild(sc);
   })();
   document.getElementById("shift").appendChild(yt);
