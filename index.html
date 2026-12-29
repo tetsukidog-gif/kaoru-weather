@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.10.0</div>
+  <div id="patchMark">Version 1.10.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bv";
+var PAGE_VERSION = "20261229bw";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -988,7 +988,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.10.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.10.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12462,6 +12462,66 @@ function fetchCategory(cat, q, retry, maxAgeDays, reverse){
     }).catch(function(){ return []; });
   });
 }
+/* 炎上だけ別経路レース (2026-12-29 20:24, Version 1.10.1でも
+   実機で入らなかった)。他カテゴリはキャッシュ表示で「おk」に
+   見えていても、端末側の取得自体が落ちていれば炎上だけが
+   一度も着地せず空のままになる。そこで炎上は取得元を
+   Google NewsとBingニュースの2系統、プロキシも2系統を
+   同時に走らせ、最初に取れたものを採用する。実測
+   (2026-12-29 20:26 JST): corsproxy.site経由はGoogle/Bing
+   とも200・CORS *・約2秒、alloriginsは時間切れ/500、
+   rss2jsonは429 (日次上限)。直列フォールバックだと
+   10+15+9秒かかるが、レースなら速い経路で即着地する。 */
+var ENJO_SEED = [
+  {title:"藤田ニコル「私はネットのエサ」SNS炎上のおこぼれで得た臨時収入を赤裸々告白",
+   source:"WEBザテレビジョン", pub:"Tue, 29 Dec 2026 09:36:14 GMT", detail:""},
+  {title:"「SNSは免許制に」いとうせいこう＆水道橋博士の炎上回避の極意とは",
+   source:"ウォーカープラス", pub:"Mon, 28 Dec 2026 15:49:02 GMT", detail:""},
+  {title:"宮崎県知事選挙、現職の河野俊嗣さん「期待に応えられなかった」…都城市長の応援演説がＳＮＳで炎上",
+   source:"読売新聞", pub:"Mon, 28 Dec 2026 01:03:00 GMT", detail:""}
+];
+function parseRssItems(xml){
+  var doc = new DOMParser().parseFromString(xml, "text/xml");
+  var nodes = doc.getElementsByTagName("item"), raw = [];
+  for(var i=0;i<nodes.length;i++){
+    (function(node){
+      function txt(tag){
+        var el = node.getElementsByTagName(tag)[0];
+        return el ? el.textContent : "";
+      }
+      raw.push({title:txt("title"), pubDate:txt("pubDate"),
+        description:txt("description"),
+        author:txt("News:Source") || txt("source") || ""});
+    })(nodes[i]);
+  }
+  return raw;
+}
+function fetchEnjoRace(){
+  var bing = "https://www.bing.com/news/search?q=" +
+    encodeURIComponent("炎上 SNS") + "&format=RSS&cc=JP&setlang=ja-JP";
+  var google = rssUrl("炎上 SNS when:2d");
+  var routes = [
+    "https://corsproxy.site/?" + encodeURIComponent(bing),
+    "https://corsproxy.site/?" + encodeURIComponent(google),
+    "https://api.allorigins.win/raw?url=" + encodeURIComponent(bing),
+    "https://api.allorigins.win/raw?url=" + encodeURIComponent(google)
+  ];
+  return new Promise(function(resolve){
+    var left = routes.length, done = false;
+    routes.forEach(function(url){
+      fetchTimeout(url, 12000).then(function(r){
+        if(!r.ok) throw new Error("http " + r.status);
+        return r.text();
+      }).then(function(xml){
+        var items = filterNewsItems("炎上", parseRssItems(xml), 7);
+        if(items.length && !done){ done = true; resolve(items); return; }
+        if(--left === 0 && !done) resolve([]);
+      }).catch(function(){
+        if(--left === 0 && !done) resolve([]);
+      });
+    });
+  });
+}
 function fetchNhkFallback(){
   return fetch("https://www3.nhk.or.jp/rss/news/cat0.xml")
     .then(function(r){ return r.text(); })
@@ -12689,6 +12749,14 @@ function fetchNews(){
   NEWS_QUERIES.forEach(function(cq){
     merged[cq[0]] = (lastNewsByCat[cq[0]] || []).slice();
   });
+  /* 炎上が一度も着地していない端末では、埋め込み初期値を
+     先に表示する。ライブ取得が成功すれば置き換わるし、
+     失敗しても「取得中」のままにはならない。 */
+  if(!merged["炎上"].length) merged["炎上"] = ENJO_SEED.slice();
+  renderNews(merged);
+  function saveCache(){
+    try{ localStorage.setItem("kaoru-news-bycat", JSON.stringify(merged)); }catch(e){}
+  }
   /* Staggered parallel starts (0.9s apart), NOT a sequential
      chain: one slow/rate-limited category used to block every
      later category, leaving ネット/炎上/ゴシップ/福山 stuck on
@@ -12768,11 +12836,14 @@ function fetchNews(){
   var jitter = Math.floor(Math.random()*4000);
   order.forEach(function(cq, idx){
     setTimeout(function(){
-      fetchCategory(cq[0], cq[1]).then(function(items){
+      var p = cq[0]==="炎上" ? fetchEnjoRace() : fetchCategory(cq[0], cq[1]);
+      p.then(function(items){
         if(items.length){
           merged[cq[0]] = items;
           lastNewsByCat = merged;
           renderNews(merged);
+          saveCache(); /* 着地した分は即キャッシュ。自己更新で
+                          再読み込みしても消えないように */
         }
         finishOne();
       });
@@ -12782,7 +12853,7 @@ function fetchNews(){
 var lastNewsByCat = {};
 try{
   var cachedNews = JSON.parse(localStorage.getItem("kaoru-news-bycat")||"null");
-  if(cachedNews && !DUMMY){ lastNewsByCat = cachedNews; renderNews(cachedNews); }
+  if(cachedNews && !DUMMY){ if(!(cachedNews["炎上"]||[]).length) cachedNews["炎上"] = ENJO_SEED.slice(); lastNewsByCat = cachedNews; renderNews(cachedNews); }
 }catch(e){}
 
 /* ---------- screen rotation (pattern B) ----------
