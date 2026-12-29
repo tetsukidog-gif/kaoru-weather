@@ -122,9 +122,9 @@
   .newsMain .newsProgress i { display:block; height:100%; width:0;
     background:#ffd65c; }
   .newsMain.empty .headline { color:#7d8794; }
-  #newsChat { display:flex; flex-direction:column; gap:14px; min-width:0; }
+  #newsChat { display:flex; flex-direction:column; gap:10px; min-width:0; }
   .newsBubble { position:relative; flex:1; width:94%;
-    display:flex; align-items:center; gap:24px; padding:10px 36px 10px 28px;
+    display:flex; align-items:center; gap:24px; padding:6px 36px 6px 28px;
     background:rgba(16,21,30,.78); border:2px solid rgba(255,255,255,.14);
     border-radius:38px; overflow:hidden; }
   .newsBubble.right { align-self:flex-end; border-bottom-right-radius:10px; }
@@ -132,7 +132,7 @@
   .newsBubble .chip { flex:none; min-width:150px; text-align:center;
     font-size:38px; font-weight:700; color:#10151e; border-radius:999px;
     padding:7px 8px; }
-  .newsBubble .headline { flex:1; min-width:0; font-size:50px; line-height:1.22;
+  .newsBubble .headline { flex:1; min-width:0; font-size:40px; line-height:1.22;
     font-weight:600; display:-webkit-box; -webkit-line-clamp:2;
     -webkit-box-orient:vertical; overflow:hidden; }
   .newsBubble.empty .headline { color:#7d8794; }
@@ -240,12 +240,12 @@
   body.tv #newsChat { display:contents; }
   body.tv .newsMain, body.tv .newsBubble { flex:1; min-height:0; width:100%;
     flex-direction:row; align-items:center; justify-content:flex-start;
-    gap:18px; padding:8px 22px; border-radius:24px; border-left-width:12px; }
+    gap:18px; padding:4px 22px; border-radius:24px; border-left-width:12px; }
   /* Main card taller + content compact + top-aligned: with
      flex:2.5/center the chip+headline+detail+meta exceeded the
      card and justify-content:center clipped the chip at the top
      ("ワールド" cut off, 2026-12-29 TV photo). */
-  body.tv .newsMain { flex:3.8; background:rgba(52,74,104,.92);
+  body.tv .newsMain { flex:3.4; background:rgba(52,74,104,.92);
     border-color:rgba(255,214,92,.55); flex-direction:column;
     align-items:flex-start; justify-content:flex-start; gap:6px;
     padding:10px 22px 14px; }
@@ -262,7 +262,7 @@
   body.tv .newsMain .chip { font-size:26px; padding:4px 18px; }
   body.tv .newsMain .headline { font-size:28px; line-height:1.15;
     -webkit-line-clamp:2; }
-  body.tv .newsBubble .headline { font-size:25px; line-height:1.15;
+  body.tv .newsBubble .headline { font-size:21px; line-height:1.15;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
   body.tv #graphRow { margin-left:1296px; grid-template-columns:1fr;
@@ -380,7 +380,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.3.0</div>
+  <div id="patchMark">Version 1.4.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -395,7 +395,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bg";
+var PAGE_VERSION = "20261229bh";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -818,7 +818,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.3.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.4.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -11235,12 +11235,12 @@ setInterval(function(){ state.radarIndex++; drawRadar(); }, 1000);
 var NEWS_QUERIES = [
   ["福山","福山市 when:2d"], ["広島","広島県 when:2d"], ["岡山","岡山県 when:2d"],
   ["全国",null], ["ワールド",null], ["新店","福山 オープン 開店 when:30d"],
-  ["ネット","ネット 話題 when:2d"]
+  ["ネット","ネット 話題 when:2d"], ["炎上","炎上 SNS when:2d"]
 ];
 var CAT_COLORS = {"福山":"#ffb35c","新店":"#ff8fb3","広島":"#7fd4ff",
-  "岡山":"#9fe870","全国":"#f0f3f7","ワールド":"#c3a6ff","ネット":"#5ce8d5"};
+  "岡山":"#9fe870","全国":"#f0f3f7","ワールド":"#c3a6ff","ネット":"#5ce8d5","炎上":"#ff7a59"};
 /* B1 list order: local categories first (pattern A1) */
-var GRID_ORDER = ["福山","広島","新店","全国","ネット","岡山","ワールド"];
+var GRID_ORDER = ["福山","広島","新店","全国","ネット","炎上","岡山","ワールド"];
 var NEAR = ["福山","尾道","府中","笠岡","井原","神辺","松永","鞆","沼隈","新市","駅家","芦田","里庄","矢掛"];
 var OPEN_WORDS = ["オープン","開店","開業","グランドオープン","リニューアル"];
 var BORING = ["おはよう日本","アメダスの記録","指定しました","説明会を開催",
@@ -11347,7 +11347,7 @@ function fetchCategory(cat, q){
         if(OPEN_WORDS.some(function(w){ return t.indexOf(w)>=0; }) &&
            NEAR.some(function(p){ return t.indexOf(p)>=0; }) && usable(t) &&
            !isWeatherForecast(t)) out.push(item);
-      } else if(usable(t, cat==="ネット" ? 52 : 40) &&
+      } else if(usable(t, (cat==="ネット"||cat==="炎上") ? 52 : 40) &&
                 !isWeatherForecast(t)) out.push(item);
     });
     return out.slice(0,8);
@@ -11531,6 +11531,8 @@ function fetchNews(){
         "再生回数は一日で100万回を超え、コメント欄はほっこりする声で埋まっています。"),
       "岡山":dum("後楽園で新春の行事に向けた準備が進んでいます","山陽新聞",
         "松の剪定や門松の設置が進み、正月の来園者を迎える支度が整いつつあります。"),
+      "炎上":dum("有名人の投稿がSNSで炎上し、謝罪文が話題になっています","ねとらぼ",
+        "投稿は削除され、本人は説明と謝罪を発表しました。"),
       "ワールド":dum("海外の動物園で双子のパンダが公開されました","共同通信",
         "公開初日から長い列ができ、母子そろって元気な姿を見せました。")});
     return;
@@ -11560,7 +11562,7 @@ try{
    Rain approaching: B3 interrupt for 45s, then back to the
    screen that was showing; at most one interrupt per 30 min
    so news is not hidden for hours while it keeps raining. */
-var SCREEN_MS = [49000, 20000], INTERRUPT_MS = 45000,
+var SCREEN_MS = [56000, 20000], INTERRUPT_MS = 45000,
     INTERRUPT_COOLDOWN_MS = 30*60000;
 var curScreen = 0; /* 0 news, 1 week, 2 rain */
 var resumeScreen = 0, rotateTimer = null, lastInterruptAt = 0;
