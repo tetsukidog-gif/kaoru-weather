@@ -155,13 +155,13 @@
   body.tv #screenTitle.warn { font-size:34px; }
   body.tv #examCountdown { font-size:28px; margin:0 auto; padding:5px 20px; }
   body.tv #weatherSummary { font-size:31px; }
-  body.tv #screens { width:1920px; top:104px; height:776px; }
+  body.tv #screens { width:1920px; top:104px; height:748px; }
   body.tv .screen { padding:10px 36px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
   /* right info column (x 1352..1884), YouTube occupies the left */
   body.tv #newsGrid { margin-left:1316px; display:flex; flex-direction:column;
-    gap:12px; height:100%; }
+    gap:8px; height:100%; }
   /* chat wrapper flattened: all 7 cards share the column height
      (otherwise main takes 57% and the 6 bubbles crush/overflow,
      top card half-hidden on the real TV, 2026-12-29 photo) */
@@ -169,29 +169,29 @@
   body.tv .newsMain, body.tv .newsBubble { flex:1; min-height:0; width:100%;
     flex-direction:row; align-items:center; justify-content:flex-start;
     gap:18px; padding:8px 22px; border-radius:24px; border-left-width:12px; }
-  body.tv .newsMain { flex:1.35; background:rgba(52,74,104,.92);
+  body.tv .newsMain { flex:1.7; background:rgba(52,74,104,.92);
     border-color:rgba(255,214,92,.55); }
   body.tv .newsMain .chip, body.tv .newsBubble .chip { flex:none;
     min-width:118px; text-align:center; font-size:30px; padding:5px 6px; }
-  body.tv .newsMain .headline { font-size:42px; line-height:1.25;
+  body.tv .newsMain .headline { font-size:36px; line-height:1.2;
     -webkit-line-clamp:3; }
-  body.tv .newsBubble .headline { font-size:36px; line-height:1.22;
+  body.tv .newsBubble .headline { font-size:30px; line-height:1.18;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
   body.tv #graphRow { margin-left:1316px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
   body.tv .graphCard { padding:14px 22px; }
   body.tv .graphCard h3 { font-size:34px; }
-  body.tv .graphCard canvas { height:296px; }
+  body.tv .graphCard canvas { height:262px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:36px; bottom:20px;
-    width:1848px; height:168px; margin:0; gap:14px; z-index:35; }
-  body.tv .dayCard { padding:12px 4px 0; border-radius:20px; }
-  body.tv .dayCard .dow { font-size:32px; display:inline; }
-  body.tv .dayCard .wicon { font-size:52px; line-height:1.15; }
-  body.tv .dayCard .wcond { font-size:27px; }
-  body.tv .dayCard .wtemp { font-size:34px; }
-  body.tv .dayCard .wrain { font-size:26px; }
+  body.tv #weekRow { position:absolute; left:36px; bottom:30px;
+    width:1848px; height:184px; margin:0; gap:14px; z-index:35; }
+  body.tv .dayCard { padding:8px 4px 0; border-radius:20px; overflow:hidden; }
+  body.tv .dayCard .dow { font-size:28px; display:inline; line-height:1.1; }
+  body.tv .dayCard .wicon { font-size:46px; line-height:1.1; }
+  body.tv .dayCard .wcond { font-size:24px; line-height:1.15; }
+  body.tv .dayCard .wtemp { font-size:32px; line-height:1.15; }
+  body.tv .dayCard .wrain { font-size:22px; line-height:1.15; }
   /* rain interrupt: radar + warning above the weekly band,
      YouTube hidden so the warning is unmissable */
   body.tv #rainLayout { grid-template-columns:1240px 1fr; gap:24px; }
@@ -200,10 +200,10 @@
   body.tv #warnBody { font-size:46px; }
   body.tv #warnSub { font-size:42px; margin-top:36px; }
   body.tv[data-screen="rain"] #ytBox { display:none; }
-  body.tv #dots { width:1920px; bottom:196px; }
-  body.tv #updated { left:1352px; bottom:196px; font-size:24px; }
-  body.tv #tap { right:36px; bottom:196px; font-size:24px; }
-  body.tv #voiceCredit { right:36px; bottom:10px; }
+  body.tv #dots { width:1920px; bottom:220px; }
+  body.tv #updated { left:1352px; top:854px; bottom:auto; font-size:18px; }
+  body.tv #tap { right:36px; top:854px; bottom:auto; font-size:18px; }
+  body.tv #voiceCredit { right:36px; bottom:4px; font-size:16px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
