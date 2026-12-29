@@ -241,19 +241,25 @@
   body.tv .newsMain, body.tv .newsBubble { flex:1; min-height:0; width:100%;
     flex-direction:row; align-items:center; justify-content:flex-start;
     gap:18px; padding:8px 22px; border-radius:24px; border-left-width:12px; }
-  body.tv .newsMain { flex:2.5; background:rgba(52,74,104,.92);
+  /* Main card taller + content compact + top-aligned: with
+     flex:2.5/center the chip+headline+detail+meta exceeded the
+     card and justify-content:center clipped the chip at the top
+     ("ワールド" cut off, 2026-12-29 TV photo). */
+  body.tv .newsMain { flex:3.1; background:rgba(52,74,104,.92);
     border-color:rgba(255,214,92,.55); flex-direction:column;
-    align-items:flex-start; justify-content:center; gap:7px;
-    padding:12px 22px 18px; }
-  body.tv .newsMain .newsDetail { font-size:21px; line-height:1.3;
-    padding-top:6px; -webkit-line-clamp:1; }
-  body.tv .newsMain .newsMeta { font-size:19px; line-height:1.2; }
+    align-items:flex-start; justify-content:flex-start; gap:6px;
+    padding:10px 22px 14px; }
+  body.tv .newsMain .newsDetail { font-size:20px; line-height:1.25;
+    padding-top:5px; -webkit-line-clamp:1; }
+  body.tv .newsMain .newsMeta { font-size:18px; line-height:1.2; }
   body.tv .newsMain .newsProgress { height:5px; }
   body.tv .newsMain .chip, body.tv .newsBubble .chip { flex:none;
-    min-width:118px; text-align:center; font-size:30px; padding:5px 6px; }
-  body.tv .newsMain .headline { font-size:32px; line-height:1.15;
+    min-width:118px; text-align:center; font-size:30px; padding:5px 6px;
+    line-height:1.15; }
+  body.tv .newsMain .chip { font-size:26px; padding:4px 18px; }
+  body.tv .newsMain .headline { font-size:30px; line-height:1.15;
     -webkit-line-clamp:2; }
-  body.tv .newsBubble .headline { font-size:30px; line-height:1.18;
+  body.tv .newsBubble .headline { font-size:28px; line-height:1.15;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
   body.tv #graphRow { margin-left:1296px; grid-template-columns:1fr;
@@ -280,7 +286,8 @@
   body.tv[data-screen="rain"] #ytBox { display:none; }
   body.tv #dots { width:1920px; bottom:10px; }
   body.tv #updated { left:24px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
-  body.tv #tap { right:560px; top:auto; bottom:8px; font-size:18px; }
+  body.tv #tap { right:520px; top:auto; bottom:10px; font-size:16px;
+    padding:5px 14px; }
   body.tv #voiceCredit { right:36px; bottom:6px; font-size:16px; line-height:1.2; }
   body.tv #ytBox { left:12px; top:112px; width:1276px; height:694px; }
   body.tv #ytBox video { width:1276px; height:694px; }
@@ -319,7 +326,8 @@
      with PAGE_VERSION/config version. */
   #patchMark { position:absolute; right:72px; bottom:36px; z-index:70;
     font-size:18px; color:rgba(201,210,220,.45); }
-  body.tv #patchMark { right:36px; bottom:28px; font-size:15px; }
+  body.tv #patchMark { right:36px; bottom:30px; font-size:15px;
+    line-height:1.15; }
 </style>
 </head>
 <body>
@@ -369,7 +377,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.1.1</div>
+  <div id="patchMark">Version 1.1.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -384,7 +392,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229az";
+var PAGE_VERSION = "20261229ba";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -523,7 +531,15 @@ if(TV){
       {id:"nhk-premium", name:"NHKワールド・プレミアム",
        src:"https://media-tyo.hls.nhkworld.jp/hls/wp/live/master.m3u8"},
       {id:"nhk-premium-osa", name:"NHKワールド・プレミアム（予備）",
-       src:"https://media-osa.hls.nhkworld.jp/hls/wp/live/master.m3u8"}
+       src:"https://media-osa.hls.nhkworld.jp/hls/wp/live/master.m3u8"},
+      /* Last-resort fallback (2026-12-29): NHK manifest kept
+         failing in Brave (manifestLoadError, likely Shields)
+         while the stream itself is up with CORS *. Weathernews
+         LiVE played on this TV earlier the same day; it is only
+         reached after both NHK endpoints fail, and the retry
+         cycle returns to NHK. Japanese, live, always changing. */
+      {id:"weathernews", name:"ウェザーニュースLiVE（予備）",
+       src:"https://rch01e-alive-hls.akamaized.net/38fb45b25cdb05a1/out/v1/4e907bfabc684a1dae10df8431a84d21/index.m3u8"}
     ];
     var ROTATE_MS = 12*60000;
     var idx = 0, pinned = null, hls = null, hlsReady = false;
@@ -558,6 +574,14 @@ if(TV){
           }
           setStatus("映像を再接続中… (" + (d.details || d.type) +
             (d.response && d.response.code ? " " + d.response.code : "") + ")");
+          /* Diagnostic: plain fetch of the same manifest tells
+             whether Brave Shields/network blocks it (fetch NG)
+             or hls.js alone fails (fetch OK + code). */
+          try{ fetch(ch.src, {cache:"no-store", credentials:"omit"})
+            .then(function(r){ setStatus("映像を再接続中… (" +
+              (d.details || d.type) + " fetch " + r.status + ")"); })
+            .catch(function(){ setStatus("映像を再接続中… (" +
+              (d.details || d.type) + " fetch NG)"); }); }catch(e){}
           scheduleRetry();
         });
       } else {
@@ -694,7 +718,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.1.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.1.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -10059,7 +10083,7 @@ document.addEventListener("click", function(){
        (it survives our self-update reloads); do not escape
        the iframe or fullscreen ourselves. */
     try{ parent.postMessage("kaoru-fullscreen", location.origin); }catch(e){}
-    requestWakeLock(); unlockAudio();
+    requestWakeLock(); unlockAudio(); enableTvVideoSound();
     setTimeout(updateTapHint, 600);
     return;
   }
@@ -10074,7 +10098,7 @@ document.addEventListener("click", function(){
     else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
   }
   requestWakeLock();
-  unlockAudio();
+  unlockAudio(); enableTvVideoSound();
   setTimeout(updateTapHint, 600);
 });
 requestWakeLock();
