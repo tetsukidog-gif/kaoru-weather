@@ -1,0 +1,19 @@
+{
+ "name": "かおる専用機 天気表示",
+ "short_name": "天気表示",
+ "lang": "ja",
+ "start_url": "./?v=20261229u",
+ "scope": "./",
+ "display": "fullscreen",
+ "orientation": "landscape",
+ "background_color": "#05070a",
+ "theme_color": "#0b0e14",
+ "icons": [
+  {
+   "src": "icon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  }
+ ]
+}

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b0e14">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>かおる専用機 天気表示（画面切り替え型B）</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -9503,11 +9505,16 @@ function playChime(){
     chimeAudio.pause();
     chimeAudio.currentTime = 0;
     var p = chimeAudio.play();
-    if(p && p.catch) p.catch(function(){ chimeSpeakPending = false; });
+    if(p && p.then) p.then(function(){
+      audioUnlocked = true; updateTapHint();
+    }).catch(function(){
+      chimeSpeakPending = false;
+      if(!audioUnlocked) updateTapHint(true);
+    });
   }catch(e){ chimeSpeakPending = false; }
 }
 function maybeChime(){
-  if(DUMMY || !audioUnlocked || isQuietHours()) return;
+  if(DUMMY || isQuietHours()) return;
   var now = Date.now();
   if(now - lastChimeAt < CHIME_MIN_MS) return;
   lastChimeAt = now;
@@ -9516,6 +9523,53 @@ function maybeChime(){
 function noteUpdate(kind, sig){
   if(seenSig[kind] === null){ seenSig[kind] = sig; return; }
   if(seenSig[kind] !== sig){ seenSig[kind] = sig; maybeChime(); }
+}
+function isStandaloneFS(){
+  return (window.matchMedia &&
+    (matchMedia("(display-mode: fullscreen)").matches ||
+     matchMedia("(display-mode: standalone)").matches)) ||
+    !!document.fullscreenElement;
+}
+function updateTapHint(forceShow){
+  var el = $("tap"); if(!el) return;
+  if(TV){ el.textContent = "クリックで音声オン";
+    el.style.display = audioUnlocked && !forceShow ? "none" : ""; return; }
+  if(isStandaloneFS() && audioUnlocked && !forceShow){
+    el.style.display = "none"; return;
+  }
+  el.textContent = isStandaloneFS() ? "タップで音声オン" : "タップで全画面";
+  el.style.display = "";
+}
+/* Try to unlock audio without a tap. Browsers normally require a
+   gesture, but a frequently visited site may be allowed by media
+   engagement, and an installed home-screen app is more likely to
+   be allowed. No confirmation chime in auto mode. */
+function tryAutoUnlockAudio(){
+  if(audioUnlocked || DUMMY) return;
+  try{
+    if(!audioCtx)
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }catch(e){ return; }
+  var check = function(){
+    if(audioCtx && audioCtx.state === "running"){
+      audioUnlocked = true; updateTapHint();
+    }
+  };
+  if(audioCtx.state === "running"){ check(); return; }
+  try{
+    var r = audioCtx.resume();
+    if(r && r.then) r.then(check).catch(function(){});
+  }catch(e){}
+  setTimeout(check, 400);
+  /* silent probe: if play() is allowed, real announcements will be too */
+  try{
+    var probe = new Audio("data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=");
+    probe.volume = 0.01;
+    var pp = probe.play();
+    if(pp && pp.then) pp.then(function(){
+      probe.pause(); audioUnlocked = true; updateTapHint();
+    }).catch(function(){});
+  }catch(e){}
 }
 function unlockAudio(){
   if(!audioCtx){
@@ -10363,6 +10417,7 @@ function requestWakeLock(){
 document.addEventListener("visibilitychange", function(){
   if(document.visibilityState==="visible"){
     requestWakeLock();
+    tryAutoUnlockAudio();
     if(audioCtx && audioUnlocked && audioCtx.state==="suspended")
       audioCtx.resume().catch(function(){});
   }
@@ -10390,9 +10445,28 @@ document.addEventListener("click", function(){
   }
   requestWakeLock();
   unlockAudio();
-  $("tap").style.display = "none";
+  setTimeout(updateTapHint, 600);
 });
 requestWakeLock();
+tryAutoUnlockAudio();
+updateTapHint();
+/* Fullscreen normally needs a tap (transient activation); try once
+   anyway in case the browser launched us in a way that allows it. */
+if(!TV && !isStandaloneFS()){
+  try{
+    var el0 = document.documentElement;
+    if(el0.requestFullscreen){
+      var fp = el0.requestFullscreen();
+      if(fp && fp.catch) fp.catch(function(){});
+    }
+  }catch(e){}
+}
+document.addEventListener("fullscreenchange", updateTapHint);
+/* Service worker: enables home-screen install (fullscreen launch).
+   Network-first so page updates are never stuck in cache. */
+if("serviceWorker" in navigator && location.protocol === "https:" && !DUMMY){
+  navigator.serviceWorker.register("sw.js").catch(function(){});
+}
 </script>
 </body>
 </html>
