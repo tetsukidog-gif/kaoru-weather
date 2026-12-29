@@ -333,6 +333,44 @@
     font-size:18px; color:rgba(201,210,220,.45); }
   body.tv #patchMark { right:36px; bottom:30px; font-size:15px;
     line-height:1.15; }
+
+  /* --- Aka-nuke polish (2026-12-29, design-reference-sites.md:
+     godly.website / pomelo.app direction: glass, hairlines,
+     soft depth, restrained accent). Sizes unchanged so no
+     text overlap/clipping is introduced. --- */
+  html,body { letter-spacing:.01em; -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility; }
+  #header { background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,0));
+    box-shadow:inset 0 -1px 0 rgba(255,255,255,.09); }
+  #dateClock { font-weight:600; }
+  #clock { font-weight:700; letter-spacing:.02em; }
+  #screenTitle { letter-spacing:.14em; text-shadow:0 2px 18px rgba(255,214,92,.25); }
+  #examCountdown { background:linear-gradient(135deg,rgba(255,214,92,.20),rgba(255,179,92,.08));
+    border-width:1px; box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 24px rgba(0,0,0,.28); }
+  .newsMain { background:linear-gradient(145deg,rgba(52,68,96,.92),rgba(24,32,48,.90) 58%,rgba(18,24,38,.94));
+    border-width:1px; border-left-width:14px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 24px 60px rgba(0,0,0,.38); }
+  .newsBubble { background:linear-gradient(135deg,rgba(255,255,255,.075),rgba(255,255,255,.028));
+    border-width:1px; box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 10px 30px rgba(0,0,0,.24); }
+  .newsMain .chip,.newsBubble .chip { letter-spacing:.06em;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 4px 14px rgba(0,0,0,.28); }
+  .newsMain .headline { letter-spacing:.015em; text-shadow:0 2px 20px rgba(0,0,0,.35); }
+  .newsMain .newsDetail { border-top:1px solid rgba(255,255,255,.14); }
+  .newsMain .newsProgress { background:rgba(255,255,255,.08); }
+  .newsMain .newsProgress i { background:linear-gradient(90deg,#ffb35c,#ffd65c,#fff0b3);
+    box-shadow:0 0 14px rgba(255,214,92,.65); }
+  .dayCard,.graphCard { background:linear-gradient(160deg,rgba(255,255,255,.075),rgba(255,255,255,.025));
+    border-width:1px; box-shadow:inset 0 1px 0 rgba(255,255,255,.11),0 14px 36px rgba(0,0,0,.26); }
+  .dayCard.today { background:linear-gradient(160deg,rgba(86,116,160,.92),rgba(44,62,92,.92));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 16px 42px rgba(0,0,0,.32),0 0 0 1px rgba(255,214,92,.18); }
+  .graphCard h3 { letter-spacing:.08em; }
+  #warnCard { background:linear-gradient(150deg,rgba(84,52,24,.88),rgba(42,28,16,.86));
+    border-width:1px; box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 24px 60px rgba(0,0,0,.38); }
+  #radarBigWrap { border-width:1px; box-shadow:0 24px 60px rgba(0,0,0,.38); }
+  #ytBox { border:1px solid rgba(255,255,255,.22); border-radius:22px;
+    box-shadow:0 24px 64px rgba(0,0,0,.52),0 0 0 1px rgba(255,255,255,.05); }
+  .dot.active { box-shadow:0 0 16px rgba(255,214,92,.75); }
+  #tap { border:1px solid rgba(255,255,255,.14); backdrop-filter:blur(8px); }
 </style>
 </head>
 <body>
@@ -382,7 +420,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.5.1</div>
+  <div id="patchMark">Version 1.6.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -397,7 +435,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bl";
+var PAGE_VERSION = "20261229bm";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -820,7 +858,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.5.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.6.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
