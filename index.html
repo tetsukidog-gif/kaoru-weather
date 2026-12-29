@@ -129,6 +129,41 @@
     padding:8px 18px; border-radius:999px; z-index:70; }
   #updated { position:absolute; left:56px; bottom:14px; font-size:30px;
     color:rgba(201,210,220,.55); z-index:40; }
+
+  /* TV (Chromecast cast tab) mode: ?tv=1 -> 1920x1080 (16:9).
+     Default (no param) stays 2340x1080 for the old phone. */
+  body.tv #fit { width:1920px; }
+  body.tv #header { width:1920px; padding:0 32px; }
+  body.tv #dateClock { font-size:40px; }
+  body.tv #clock .sec { font-size:26px; }
+  body.tv #screenTitle { font-size:44px; overflow:hidden; text-overflow:ellipsis; }
+  body.tv #screenTitle.warn { font-size:38px; }
+  body.tv #examCountdown { font-size:30px; margin:0 14px; padding:6px 18px; }
+  body.tv #weatherSummary { font-size:38px; }
+  body.tv #screens { width:1920px; }
+  body.tv .screen { padding:14px 40px 10px; }
+  body.tv .screen.offRight { transform:translateX(1920px); }
+  body.tv .screen.offLeft  { transform:translateX(-1920px); }
+  body.tv #newsGrid { grid-template-columns:800px 1fr; gap:30px; }
+  body.tv .newsMain { padding:48px 52px; gap:34px; }
+  body.tv .newsMain .chip { font-size:46px; padding:8px 36px; }
+  body.tv .newsMain .headline { font-size:80px; }
+  body.tv .newsBubble { gap:20px; padding:10px 30px 10px 24px; }
+  body.tv .newsBubble .chip { min-width:132px; font-size:34px; }
+  body.tv .newsBubble .headline { font-size:46px; }
+  body.tv #weekRow { gap:18px; }
+  body.tv .dayCard .dow { font-size:42px; }
+  body.tv .dayCard .wicon { font-size:92px; }
+  body.tv .dayCard .wcond { font-size:36px; }
+  body.tv .dayCard .wtemp { font-size:46px; }
+  body.tv .dayCard .wrain { font-size:34px; }
+  body.tv #graphRow { grid-template-columns:1180px 1fr; }
+  body.tv #rainLayout { grid-template-columns:1240px 1fr; gap:24px; }
+  body.tv #warnCard { padding:44px 40px; }
+  body.tv #warnHead { font-size:68px; }
+  body.tv #warnBody { font-size:50px; }
+  body.tv #warnSub { font-size:46px; }
+  body.tv #dots { width:1920px; }
 </style>
 </head>
 <body>
@@ -181,6 +216,9 @@
 </div></div></div>
 <script>
 "use strict";
+var TV = /[?&]tv=1/.test(location.search);
+var DESIGN_W = TV ? 1920 : 2340;
+if(TV) document.body.classList.add("tv");
 var DUMMY = /[?&]dummy=1/.test(location.search);
 var HOLD = /[?&]hold=1/.test(location.search);
 var FORCE_SCREEN = (location.search.match(/[?&]screen=(news|week|rain)/)||[])[1] || null;
@@ -199,7 +237,7 @@ function rgb(c,a){ return "rgba("+c[0]+","+c[1]+","+c[2]+","+(a==null?1:a)+")"; 
 function periodOf(h){ if(h>=22||h<6) return "nightmode"; if(h<10) return "morning";
   if(h<16) return "day"; if(h<19) return "evening"; return "night"; }
 function fit(){
-  var s = Math.min(innerWidth/2340, innerHeight/1080);
+  var s = Math.min(innerWidth/DESIGN_W, innerHeight/1080);
   $("fit").style.transform = "translate(-50%,-50%) scale("+s+")";
 }
 addEventListener("resize", fit); fit();
@@ -6959,7 +6997,7 @@ function applyPeriod(){
   var P = PERIODS[p];
   $("bg").style.background = "linear-gradient(180deg,"+rgb(P.top)+","+rgb(P.bot)+")";
   var layout = h % 4;
-  var gx = [0.86,0.10,0.88,0.12][layout]*2340, gy = [0.05,0.10,0.95,0.90][layout]*1080;
+  var gx = [0.86,0.10,0.88,0.12][layout]*DESIGN_W, gy = [0.05,0.10,0.95,0.90][layout]*1080;
   var glow = $("glow");
   glow.style.left = (gx-820)+"px"; glow.style.top = (gy-820)+"px";
   glow.style.background = rgb(P.accent, 0.16);
