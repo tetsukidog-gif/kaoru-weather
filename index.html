@@ -119,16 +119,21 @@
   /* B2: weekly + graphs */
   #weekRow { display:grid; grid-template-columns:repeat(7,1fr); gap:22px;
     height:400px; margin-bottom:24px; }
+  /* Explicit line-heights + flex spacing: with default (normal)
+     line-height the five rows summed past the 400px card and the
+     rain % row was clipped at the bottom (2026-12-29 photo). */
   .dayCard { background:rgba(16,21,30,.72); border:2px solid rgba(255,255,255,.13);
-    border-radius:26px; text-align:center; padding:24px 6px 0; overflow:hidden; }
+    border-radius:26px; text-align:center; padding:18px 6px 16px; overflow:hidden;
+    display:flex; flex-direction:column; align-items:center;
+    justify-content:space-between; }
   .dayCard.today { background:rgba(52,74,104,.85); border-color:rgba(255,214,92,.55); }
-  .dayCard .dow { font-size:46px; font-weight:700; }
+  .dayCard .dow { font-size:46px; line-height:1.1; font-weight:700; }
   .dayCard .dow .sun { color:#ff8f8f; } .dayCard .dow .sat { color:#7fd4ff; }
-  .dayCard .wicon { font-size:104px; line-height:1.25; }
-  .dayCard .wcond { font-size:40px; color:#c9d2dc; white-space:nowrap; }
-  .dayCard .wtemp { font-size:50px; font-weight:700; white-space:nowrap; }
+  .dayCard .wicon { font-size:96px; line-height:1.15; }
+  .dayCard .wcond { font-size:40px; line-height:1.15; color:#c9d2dc; white-space:nowrap; }
+  .dayCard .wtemp { font-size:50px; line-height:1.15; font-weight:700; white-space:nowrap; }
   .dayCard .wtemp .hi { color:#ffb35c; } .dayCard .wtemp .lo { color:#7fd4ff; }
-  .dayCard .wrain { font-size:38px; color:#5cb8e8; }
+  .dayCard .wrain { font-size:38px; line-height:1.15; color:#5cb8e8; }
   #graphRow { display:grid; grid-template-columns:1460px 1fr; gap:24px; height:444px; }
   .graphCard { background:rgba(16,21,30,.72); border:2px solid rgba(255,255,255,.13);
     border-radius:26px; padding:22px 30px; }
@@ -220,7 +225,7 @@
   /* weekly band along the bottom (weekRow node moved out in TV) */
   body.tv #weekRow { position:absolute; left:24px; bottom:36px;
     width:1872px; height:206px; margin:0; gap:12px; z-index:35; }
-  body.tv .dayCard { padding:10px 4px 6px; border-radius:20px; overflow:hidden; }
+  body.tv .dayCard { padding:8px 4px 10px; border-radius:20px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
   body.tv .dayCard .wcond { font-size:23px; line-height:1.12; }
@@ -320,7 +325,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.5</div>
+  <div id="patchMark">Version 1.6</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -335,7 +340,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229at";
+var PAGE_VERSION = "20261229au";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
