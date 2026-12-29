@@ -148,10 +148,8 @@
      On-screen move = ease-in-out with a small settle overshoot;
      chat bubbles stagger 35ms as secondary action. */
   .newsMain, .newsBubble { will-change:transform; }
-  .newsMain .chip, .newsBubble .chip,
-  .newsMain .headline, .newsBubble .headline {
-    transition:font-size .55s cubic-bezier(.45,.05,.25,1),
-               padding .55s cubic-bezier(.45,.05,.25,1); }
+  /* No font-size transition: animating type size while cards
+     move made headlines look doubled/ghosted (2026-12-29). */
 
   /* B2: weekly + graphs */
   #weekRow { display:grid; grid-template-columns:repeat(7,1fr); gap:22px;
@@ -249,7 +247,7 @@
      flex:2.5/center the chip+headline+detail+meta exceeded the
      card and justify-content:center clipped the chip at the top
      ("ワールド" cut off, 2026-12-29 TV photo). */
-  body.tv .newsMain { flex:3.2; background:rgba(52,74,104,.92);
+  body.tv .newsMain { flex:4.6; background:rgba(52,74,104,.92);
     border-color:rgba(255,214,92,.55); flex-direction:column;
     align-items:flex-start; justify-content:flex-start; gap:6px;
     padding:10px 22px 14px; }
@@ -257,7 +255,7 @@
      headline mid-sentence and the story content was unclear
      (2026-12-29). Main card flex:3.1 has room for it. */
   body.tv .newsMain .newsDetail { font-size:20px; line-height:1.25;
-    padding-top:5px; -webkit-line-clamp:3; }
+    padding-top:5px; -webkit-line-clamp:2; }
   body.tv .newsMain .newsMeta { font-size:18px; line-height:1.2; }
   body.tv .newsMain .newsProgress { height:5px; }
   body.tv .newsMain .chip, body.tv .newsBubble .chip { flex:none;
@@ -266,7 +264,7 @@
   body.tv .newsMain .chip { font-size:26px; padding:4px 18px; }
   body.tv .newsMain .headline { font-size:28px; line-height:1.15;
     -webkit-line-clamp:2; }
-  body.tv .newsBubble .headline { font-size:20px; line-height:1.12;
+  body.tv .newsBubble .headline { font-size:18px; line-height:1.1;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
   body.tv #graphRow { margin-left:1296px; grid-template-columns:1fr;
@@ -384,7 +382,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.5.0</div>
+  <div id="patchMark">Version 1.5.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -399,7 +397,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bk";
+var PAGE_VERSION = "20261229bl";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -822,7 +820,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.5.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.5.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -11343,20 +11341,25 @@ function pubTime(pub){
     (/Z|[+-]\d\d:?\d\d$/.test(pub) ? "" : "Z"));
   return isNaN(t) ? (Date.parse(pub) || 0) : t;
 }
-function fetchCategory(cat, q, retry){
+function fetchCategory(cat, q, retry, maxAgeDays){
   var topic = cat==="全国" ? "NATION" : cat==="ワールド" ? "WORLD" : null;
-  /* Cache-bust so rss2json/Google do not serve a stale copy;
-     "latest news" request 2026-12-29. */
+  /* No cache-bust: "&t=" defeated rss2json's shared cache, so
+     phone+TV together tripped its rate limit and the last
+     categories fetched (炎上/ゴシップ) vanished (2026-12-29).
+     The shared cache is what keeps 9 categories x 2 devices
+     under the limit; 15-min refetch still keeps news fresh. */
   var url = "https://api.rss2json.com/v1/api.json?rss_url="+
-    encodeURIComponent(rssUrl(q, topic)) + "&t=" + Date.now();
+    encodeURIComponent(rssUrl(q, topic));
   return fetch(url).then(function(r){
     /* rss2json free tier rate-limits (429) when phone+TV fetch
        8 categories in parallel; whole categories (e.g. 炎上)
        silently vanished and old cache stayed (2026-12-29).
        Wait and retry once. */
-    if(r.status===429 && !retry)
+    if((r.status===429 || !r.ok) && (retry||0) < 2)
       return new Promise(function(res){
-        setTimeout(function(){ res(fetchCategory(cat, q, true)); }, 20000);
+        setTimeout(function(){
+          res(fetchCategory(cat, q, (retry||0)+1, maxAgeDays));
+        }, retry ? 15000 : 6000);
       });
     return r.json();
   }).then(function(d){
@@ -11370,13 +11373,13 @@ function fetchCategory(cat, q, retry){
         if(OPEN_WORDS.some(function(w){ return t.indexOf(w)>=0; }) &&
            NEAR.some(function(p){ return t.indexOf(p)>=0; }) && usable(t) &&
            !isWeatherForecast(t)) out.push(item);
-      } else if(usable(t, (cat==="ネット"||cat==="炎上"||cat==="ゴシップ") ? 52 : 40) &&
+      } else if(usable(t, (cat==="ネット"||cat==="炎上"||cat==="ゴシップ") ? 72 : 40) &&
                 !isWeatherForecast(t)) out.push(item);
     });
     /* Google News order is relevance, not recency: the first
        item could be a day older than later ones. Sort newest
        first and drop stale items (新店 keeps 30 days). */
-    var maxAge = (cat==="新店" ? 30 : 2) * 24*3600*1000;
+    var maxAge = (maxAgeDays || (cat==="新店" ? 30 : 2)) * 24*3600*1000;
     out = out.filter(function(it){
       var t = pubTime(it.pub);
       return !t || Date.now()-t <= maxAge;
@@ -11418,10 +11421,11 @@ function renderNews(byCat){
     return null;
   }
   GRID_ORDER.forEach(function(cat){
+    /* Each category exactly once. Filling a missing category
+       with another category's spare item duplicated chips
+       (広島 x3 in the 2026-12-29 photo) and hid that 炎上/
+       ゴシップ had not arrived at all. */
     var c = take(cat);
-    if(!c){ /* fill from other categories' spare items */
-      for(var j=0;j<GRID_ORDER.length && !c;j++) c = take(GRID_ORDER[j]);
-    }
     cards.push(c || {cat:cat, title:"ニュース取得中…", empty:true});
   });
   newsCards = cards;
@@ -11437,7 +11441,7 @@ function renderNews(byCat){
   noteUpdate("news", cards.map(function(c){ return c.cat+c.title; }).join("\n"));
 }
 var newsCards = [], newsMainIdx = 0, newsStartIdx = 0, newsTimer = null;
-var newsNodes = [], newsSig = "";
+var newsNodes = [], newsSig = "", newsRenderedOnce = false;
 function renderNewsLayout(animate){
   if(!newsCards.length) return;
   var sig = newsCards.map(function(c){ return c.cat+"|"+c.title+"|"+(c.detail||"")+"|"+(c.source||"")+"|"+(c.pub||""); }).join("\n");
@@ -11493,7 +11497,10 @@ function renderNewsLayout(animate){
     function(el){ if(el !== chat) el.remove(); });
   grid.appendChild(chat);
   if(fresh){
-    /* first appearance: gentle staggered rise, no morph */
+    /* first appearance only: gentle staggered rise, no morph.
+       Progressive per-category renders must not replay it. */
+    if(newsRenderedOnce) return;
+    newsRenderedOnce = true;
     newsNodes.forEach(function(n, i){
       if(n.animate) n.animate(
         [{opacity:0, transform:"translateY(24px)"},
@@ -11520,12 +11527,11 @@ function renderNewsLayout(animate){
     n.getAnimations().forEach(function(a){ a.cancel(); });
     n.style.transformOrigin = "0 0";
     var morph = (slot===0 || slot===order.length-1);
-    /* Morph cards (new main / old main) move without scale:
-       scaling squashed the text and looked like doubled/ghosted
-       letters mid-animation (2026-12-29 phone photo). */
+    /* No scale on any card: scaling squashed text and looked
+       like doubled/ghosted letters (2026-12-29 phone photo).
+       Cards only translate; main/old-main also fade. */
     n.animate(
-      [{transform:"translate("+dx+"px,"+dy+"px)" +
-          (morph ? "" : " scale("+sx+","+sy+")"),
+      [{transform:"translate("+dx+"px,"+dy+"px)",
         opacity: morph ? 0.35 : 1},
        {transform:"translate(0px,0px) scale(1,1)", opacity:1}],
       {duration: morph ? 520 : 520,
@@ -11575,34 +11581,70 @@ function fetchNews(){
         "公開初日から長い列ができ、母子そろって元気な姿を見せました。")});
     return;
   }
-  /* Stagger category fetches 1.2s apart (phone+TV together
-     otherwise trip rss2json 429 and categories go missing). */
-  var raw = [];
-  var chain = Promise.resolve();
+  /* Fetch 炎上/ゴシップ FIRST (they were last and got dropped
+     by rss2json rate limiting, 2026-12-29), stagger 1.2s, and
+     render progressively merged over the cache so every chip
+     appears as soon as its category lands. An empty result
+     never erases a cached category. */
+  var PRIORITY = ["炎上","ゴシップ"];
+  var order = NEWS_QUERIES.slice().sort(function(a,b){
+    return (PRIORITY.indexOf(b[0])>=0) - (PRIORITY.indexOf(a[0])>=0);
+  });
+  var merged = {};
   NEWS_QUERIES.forEach(function(cq){
+    merged[cq[0]] = (lastNewsByCat[cq[0]] || []).slice();
+  });
+  var chain = Promise.resolve();
+  order.forEach(function(cq){
     chain = chain.then(function(){
       return fetchCategory(cq[0], cq[1]).then(function(items){
-        raw.push(items);
+        if(items.length){
+          merged[cq[0]] = items;
+          lastNewsByCat = merged;
+          renderNews(merged);
+        }
         return new Promise(function(res){ setTimeout(res, 1200); });
       });
     });
   });
   chain.then(function(){
-    var byCat = {}, total = 0;
-    NEWS_QUERIES.forEach(function(cq,i){ byCat[cq[0]] = raw[i]; total += raw[i].length; });
+    /* Broader second try for categories still empty. */
+    var FALLBACK = {
+      "炎上":["炎上 when:7d", 7],
+      "ゴシップ":["芸能 (熱愛 OR ゴシップ OR スキャンダル) when:7d", 7]
+    };
+    var retryChain = Promise.resolve();
+    Object.keys(FALLBACK).forEach(function(cat){
+      if(merged[cat] && merged[cat].length) return;
+      retryChain = retryChain.then(function(){
+        return fetchCategory(cat, FALLBACK[cat][0], 0, FALLBACK[cat][1])
+          .then(function(items){
+            if(items.length){
+              merged[cat] = items;
+              lastNewsByCat = merged;
+              renderNews(merged);
+            }
+          });
+      });
+    });
+    return retryChain;
+  }).then(function(){
+    var total = 0;
+    NEWS_QUERIES.forEach(function(cq){ total += (merged[cq[0]]||[]).length; });
     if(total >= 4){
-      renderNews(byCat);
-      try{ localStorage.setItem("kaoru-news-bycat", JSON.stringify(byCat)); }catch(e){}
+      renderNews(merged);
+      try{ localStorage.setItem("kaoru-news-bycat", JSON.stringify(merged)); }catch(e){}
     } else {
       fetchNhkFallback().then(function(fb){
-        if(fb.length){ byCat["全国"] = (byCat["全国"]||[]).concat(fb); renderNews(byCat); }
+        if(fb.length){ merged["全国"] = (merged["全国"]||[]).concat(fb); renderNews(merged); }
       });
     }
   });
 }
+var lastNewsByCat = {};
 try{
   var cachedNews = JSON.parse(localStorage.getItem("kaoru-news-bycat")||"null");
-  if(cachedNews && !DUMMY) renderNews(cachedNews);
+  if(cachedNews && !DUMMY){ lastNewsByCat = cachedNews; renderNews(cachedNews); }
 }catch(e){}
 
 /* ---------- screen rotation (pattern B) ----------
