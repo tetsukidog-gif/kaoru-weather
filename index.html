@@ -304,7 +304,7 @@
   </div>
   <div id="tap">タップで全画面</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
-  <div id="testMark">更新テスト ag</div>
+  <div id="testMark">更新テスト ah</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
 <script>
@@ -318,7 +318,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ag";
+var PAGE_VERSION = "20261229ah";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -414,9 +414,17 @@ if(TV){
        Tetsuki's request 2026-12-29; no other official Japanese
        family HLS with CORS was found, so NHK Premium only.
        Auto-rotate/config plumbing stays for future channels. */
+    /* ABEMA NEWS checked again 2026-12-29: its HLS segments are
+       encrypted (abematv-license key), so hls.js cannot play it
+       directly; Japanese live cams are mostly YouTube-only
+       (iframe remoting problem). NHK Premium (Japanese, live,
+       programmes change) stays, with the Osaka CDN endpoint as
+       a fallback if the Tokyo endpoint stalls. */
     var CHANNELS = [
       {id:"nhk-premium", name:"NHKワールド・プレミアム",
-       src:"https://media-tyo.hls.nhkworld.jp/hls/wp/live/master.m3u8"}
+       src:"https://media-tyo.hls.nhkworld.jp/hls/wp/live/master.m3u8"},
+      {id:"nhk-premium-osa", name:"NHKワールド・プレミアム（予備）",
+       src:"https://media-osa.hls.nhkworld.jp/hls/wp/live/master.m3u8"}
     ];
     var ROTATE_MS = 12*60000;
     var idx = 0, pinned = null, hls = null, hlsReady = false;
