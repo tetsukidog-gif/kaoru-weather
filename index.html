@@ -307,7 +307,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.0</div>
+  <div id="patchMark">Version 1.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -322,7 +322,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ao";
+var PAGE_VERSION = "20261229ap";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -350,12 +350,26 @@ var PAGE_VERSION = "20261229ao";
       }
     }, 600);
   }
+  function checkRadarTest(cfg){
+    /* Radar test trigger: "radarTest" epoch ms in config.json;
+       fresh (<10 min), not-yet-seen value shows the rain radar
+       interrupt screen once for testing (2026-12-29). */
+    var at = +cfg.radarTest || 0;
+    if(!at) return;
+    var seen = 0;
+    try{ seen = +localStorage.getItem("kaoruRadarTestSeen") || 0; }catch(e){}
+    if(at <= seen) return;
+    try{ localStorage.setItem("kaoruRadarTestSeen", String(at)); }catch(e){}
+    if(Date.now() - at > 10*60000) return;
+    if(typeof showRadarTest === "function") showRadarTest();
+  }
   function pollVersion(){
     fetch(CONFIG_URL + "?t=" + Date.now(), {cache:"no-store"})
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(cfg){
         if(!cfg) return;
         checkAnnounce(cfg);
+        checkRadarTest(cfg);
         if(!cfg.version || cfg.version === PAGE_VERSION) return;
         var key = "kaoruReload_" + cfg.version, last = 0;
         try{ last = +sessionStorage.getItem(key) || 0; }catch(e){}
@@ -9140,6 +9154,15 @@ function maybeInterrupt(info){
   showScreen(2, true);
   scheduleRotate();
   maybeChime();
+}
+function showRadarTest(){
+  if(HOLD || FORCE_SCREEN || curScreen===2) return;
+  lastInterruptAt = Date.now();
+  resumeScreen = curScreen;
+  $("warnHead").textContent = "雨レーダー テスト表示";
+  $("warnSub").innerHTML = "これはテストです";
+  showScreen(2, true);
+  scheduleRotate();
 }
 function setRainInfo(info){
   if(info){
