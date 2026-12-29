@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.8.3</div>
+  <div id="patchMark">Version 1.8.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bs";
+var PAGE_VERSION = "20261229bt";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -698,12 +698,14 @@ if(TV){
        (iframe remoting problem). NHK Premium (Japanese, live,
        programmes change) stays, with the Osaka CDN endpoint as
        a fallback if the Tokyo endpoint stalls. */
-    /* FNN Prime Online via Rakuten R Channel (chosen by
-       Tetsuki 2026-12-29 over NTV NEWS / MBS): Japanese news
-       24h, HLS 200 with CORS echoing Origin, up to 1920x1080,
+    /* MBS News via Rakuten R Channel (chosen by Tetsuki
+       2026-12-29 evening, replacing FNN): Japanese news 24h,
+       HLS 200 with CORS echoing Origin, up to 1920x1080,
        audio (checked 2026-12-29). Free FAST channel, so ads
-       may appear. NHK Premium stays only as failure fallback. */
+       may appear. FNN/NHK/weathernews stay as fallbacks. */
     var CHANNELS = [
+      {id:"mbs", name:"MBSニュース",
+       src:"https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01287-rakutentvjapan-news5-cmaf-rakutenjp/playlist.m3u8"},
       {id:"fnn", name:"FNNプライムオンライン",
        src:"https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01287-rakutentvjapan-news4-cmaf-rakutenjp/playlist.m3u8"},
       {id:"nhk-premium", name:"NHKワールド・プレミアム（予備）",
@@ -891,7 +893,7 @@ if(TV){
     setInterval(function(){
       if(!pinned && CHANNELS.length > 1) load(idx + 1);
     }, ROTATE_MS);
-    /* config poll: {"channel":"auto"|"fnn"|"nhk-premium"} */
+    /* config poll: {"channel":"auto"|"mbs"|"fnn"|"nhk-premium"} */
     function pollConfig(){
       var cm = location.pathname.match(/^(.*\/kaoru-weather)(\/|$)/);
       fetch((cm ? cm[1] + "/config.json" : "config.json") +
@@ -986,7 +988,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.8.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.8.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
