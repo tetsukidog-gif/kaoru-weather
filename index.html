@@ -186,7 +186,7 @@
      the TV content off to the left and pushes the credit off
      the right edge. Default (no param) stays 2340x1080. */
   body.tv #fit { width:1920px; }
-  body.tv #header { width:1920px; height:104px; padding:0 32px; }
+  body.tv #header { width:1920px; height:104px; padding:0 24px; }
   body.tv #dateClock { font-size:36px; }
   body.tv #clock { margin-left:20px; }
   body.tv #clock .sec { font-size:24px; }
@@ -195,11 +195,11 @@
   body.tv #examCountdown { font-size:28px; margin:0 auto; padding:5px 20px; }
   body.tv #weatherSummary { font-size:31px; }
   body.tv #screens { width:1920px; top:104px; height:716px; }
-  body.tv .screen { padding:8px 24px; }
+  body.tv .screen { padding:8px 12px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
   /* right info column (x 1352..1884), YouTube occupies the left */
-  body.tv #newsGrid { margin-left:1280px; display:flex; flex-direction:column;
+  body.tv #newsGrid { margin-left:1296px; display:flex; flex-direction:column;
     gap:8px; height:100%; }
   /* chat wrapper flattened: all 7 cards share the column height
      (otherwise main takes 57% and the 6 bubbles crush/overflow,
@@ -217,14 +217,14 @@
   body.tv .newsBubble .headline { font-size:30px; line-height:1.18;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
-  body.tv #graphRow { margin-left:1280px; grid-template-columns:1fr;
+  body.tv #graphRow { margin-left:1296px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
   body.tv .graphCard { padding:10px 20px; overflow:hidden; }
   body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
   body.tv .graphCard canvas { height:238px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:24px; bottom:36px;
-    width:1872px; height:206px; margin:0; gap:12px; z-index:35; }
+  body.tv #weekRow { position:absolute; left:12px; bottom:30px;
+    width:1896px; height:214px; margin:0; gap:12px; z-index:35; }
   body.tv .dayCard { padding:8px 4px 10px; border-radius:20px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
@@ -240,11 +240,11 @@
   body.tv #warnSub { font-size:42px; margin-top:36px; }
   body.tv[data-screen="rain"] #ytBox { display:none; }
   body.tv #dots { width:1920px; bottom:10px; }
-  body.tv #updated { left:32px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
+  body.tv #updated { left:24px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
   body.tv #tap { right:500px; top:auto; bottom:6px; font-size:18px; }
-  body.tv #voiceCredit { right:72px; bottom:10px; font-size:16px; line-height:1.2; }
-  body.tv #ytBox { left:24px; width:1240px; }
-  body.tv #ytBox video { width:1240px; }
+  body.tv #voiceCredit { right:36px; bottom:8px; font-size:16px; line-height:1.2; }
+  body.tv #ytBox { left:12px; top:112px; width:1276px; height:718px; }
+  body.tv #ytBox video { width:1276px; height:718px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -263,9 +263,12 @@
      unlock for the whole page), never on the YouTube player, so the
      video alone cannot go fullscreen (2026-12-29) */
   #ytShield { position:absolute; inset:0; z-index:2; }
-  #ytStatus { position:absolute; left:0; right:0; top:46%; z-index:1;
-    text-align:center; font-size:40px; color:rgba(255,255,255,.85);
+  #ytStatus { position:absolute; left:50%; top:46%; z-index:1;
+    transform:translateX(-50%); white-space:nowrap;
+    text-align:center; font-size:40px; color:rgba(255,255,255,.92);
+    background:rgba(6,8,12,.55); padding:14px 36px; border-radius:999px;
     pointer-events:none; }
+  #ytStatus:empty { display:none; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
   #voiceCredit { position:absolute; right:72px; bottom:6px; z-index:70;
@@ -277,7 +280,7 @@
      with PAGE_VERSION/config version. */
   #patchMark { position:absolute; right:72px; bottom:36px; z-index:70;
     font-size:18px; color:rgba(201,210,220,.45); }
-  body.tv #patchMark { right:72px; bottom:32px; font-size:15px; }
+  body.tv #patchMark { right:36px; bottom:30px; font-size:15px; }
 </style>
 </head>
 <body>
@@ -327,7 +330,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.0.5</div>
+  <div id="patchMark">Version 1.0.6</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -342,7 +345,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229av";
+var PAGE_VERSION = "20261229aw";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -524,7 +527,7 @@ if(TV){
     function scheduleRetry(){
       if(retryTimer) return;
       failures++;
-      var wait = failures <= 1 ? 5000 : failures === 2 ? 15000 : 30000;
+      var wait = failures <= 1 ? 3000 : failures === 2 ? 8000 : 20000;
       if(statusEl && statusEl.textContent.indexOf("再接続") < 0)
         setStatus("映像を再接続中…");
       retryTimer = setTimeout(function(){
@@ -545,8 +548,8 @@ if(TV){
        fatal errors and the watchdog below cover real stalls. */
     setInterval(function(){
       if(retryTimer) return;
-      if(Date.now() - loadStartedAt < 30000) return;
-      if(Date.now() - lastProgressAt > 30000) scheduleRetry();
+      if(Date.now() - loadStartedAt < 20000) return;
+      if(Date.now() - lastProgressAt > 20000) scheduleRetry();
     }, 5000);
     /* auto-rotate unless pinned by config (skip with 1 channel) */
     setInterval(function(){
@@ -564,22 +567,53 @@ if(TV){
           if(want === "auto"){ pinned = null; return; }
           for(var i = 0; i < CHANNELS.length; i++){
             if(CHANNELS[i].id === want){
-              if(pinned !== want){ pinned = want; load(i); }
+              if(pinned !== want){ var firstPin = pinned === null; pinned = want; if(!firstPin || idx !== i) load(i); }
               return;
             }
           }
         }).catch(function(){});
     }
     setInterval(pollConfig, 30000);
-    var sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js";
-    sc.onload = function(){ hlsReady = true; load(idx); pollConfig(); };
-    sc.onerror = function(){ load(idx); pollConfig(); };
-    document.head.appendChild(sc);
+    /* hls.js from CDN with fallbacks: desktop Chrome/Brave has
+       no native HLS, so if the single CDN is blocked the video
+       never appears (2026-12-29 reconnect loop). */
+    var CDNS = [
+      "https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js",
+      "https://unpkg.com/hls.js@1.5.13/dist/hls.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"
+    ];
+    (function loadHlsJs(n){
+      if(n >= CDNS.length){ load(idx); pollConfig(); return; }
+      var sc = document.createElement("script");
+      sc.src = CDNS[n];
+      sc.onload = function(){
+        if(window.Hls){ hlsReady = true; load(idx); pollConfig(); }
+        else loadHlsJs(n + 1);
+      };
+      sc.onerror = function(){ loadHlsJs(n + 1); };
+      document.head.appendChild(sc);
+    })(0);
+    /* Clicking the page while the video is stalled retries it
+       immediately instead of waiting for the watchdog. */
+    document.addEventListener("click", function(){
+      if(statusEl && statusEl.textContent &&
+         Date.now() - lastProgressAt > 8000){
+        if(retryTimer){ clearTimeout(retryTimer); retryTimer = null; }
+        failures = 0; load(idx + 1);
+      }
+    });
   })();
   document.getElementById("shift").appendChild(yt);
   /* weekly weather becomes the always-on bottom band in TV mode */
   document.getElementById("shift").appendChild(document.getElementById("weekRow"));
+  /* TV graph canvases: backing store matched to the narrow
+     right column (560x238 CSS, 2x) instead of the phone
+     1400/680 widths, whose labels shrank and overlapped
+     when squeezed into the column (2026-12-29 photo). */
+  ["tempGraph","rainGraph"].forEach(function(id){
+    var cv=document.getElementById(id);
+    if(cv){ cv.width=1120; cv.height=476; }
+  });
 }
 if(TV) document.body.classList.add("tv");
 var DUMMY = /[?&]dummy=1/.test(location.search);
@@ -610,13 +644,24 @@ function fit(){
     $("fit").style.transform =
       "translate(-50%,-50%) scale("+(innerWidth/1920)+","+
       (innerHeight/1080)+")";
+    /* TV is a separate version (2026-12-29): label it so, and
+       show the cast viewport size - if side bars remain in a
+       photo, this tells whether the cast frame itself is
+       pillarboxed (viewport aspect narrower than 16:9), which
+       the page cannot fill from inside. */
+    var pm = $("patchMark");
+    if(pm) pm.textContent = "TV Version 1.0.6 \u00b7 " +
+      innerWidth + "\u00d7" + innerHeight;
     return;
   }
   var s = Math.min(innerWidth/DESIGN_W, innerHeight/1080);
   $("fit").style.transform =
     "translate(-50%,-50%) scale("+s+")";
 }
-addEventListener("resize", fit); fit();
+addEventListener("resize", fit);
+addEventListener("fullscreenchange", fit);
+if(window.visualViewport) visualViewport.addEventListener("resize", fit);
+fit();
 function pad2(n){ return (n<10?"0":"")+n; }
 
 /* ---------- update chime (voice mp3, embedded) ----------
@@ -9067,14 +9112,15 @@ function drawTempGraph(rows){
   var temps = rows.map(function(r){ return r.temp; });
   var lo = Math.floor(Math.min.apply(null,temps))-1;
   var hi = Math.ceil(Math.max.apply(null,temps))+1;
-  var x0=70, x1=W-40, y0=50, y1=H-64;
+  var x0=TV?92:70, x1=W-(TV?48:40), y0=TV?64:50, y1=H-(TV?84:64);
+  var fsAxis=TV?42:32, fsLab=TV?46:34;
   function X(h){ return x0+(x1-x0)*h/23; }
   function Y(t){ return y1-(y1-y0)*(t-lo)/Math.max(1,hi-lo); }
   c.strokeStyle="rgba(255,255,255,.14)"; c.lineWidth=2;
   [lo, Math.round((lo+hi)/2), hi].forEach(function(t){
     c.beginPath(); c.moveTo(x0,Y(t)); c.lineTo(x1,Y(t)); c.stroke();
-    c.fillStyle="#949eac"; c.font="32px sans-serif";
-    c.fillText(t+"°", 6, Y(t)+11);
+    c.fillStyle="#949eac"; c.font=fsAxis+"px sans-serif";
+    c.fillText(t+"°", 4, Y(t)+8);
   });
   /* filled area + line */
   c.beginPath();
@@ -9085,13 +9131,13 @@ function drawTempGraph(rows){
   rows.forEach(function(r,i){ i?c.lineTo(X(r.h),Y(r.temp)):c.moveTo(X(r.h),Y(r.temp)); });
   c.strokeStyle="#ffb35c"; c.lineWidth=6; c.lineJoin="round"; c.stroke();
   /* labels every 3h + now marker */
-  c.font="700 34px sans-serif"; c.textAlign="center";
+  c.font="700 "+fsLab+"px sans-serif"; c.textAlign="center";
   rows.forEach(function(r){
     if(r.h%3===0){
       c.fillStyle="#fff"; c.beginPath(); c.arc(X(r.h),Y(r.temp),8,0,7); c.fill();
       c.fillText(Math.round(r.temp)+"°", X(r.h), Y(r.temp)-24);
-      c.fillStyle="#949eac"; c.font="32px sans-serif";
-      c.fillText(r.h+"時", X(r.h), H-14); c.font="700 34px sans-serif";
+      c.fillStyle="#949eac"; c.font=fsAxis+"px sans-serif";
+      c.fillText(r.h+"時", X(r.h), H-14); c.font="700 "+fsLab+"px sans-serif";
     }
   });
   var nh = new Date().getHours()+new Date().getMinutes()/60;
@@ -9107,7 +9153,8 @@ function drawRainGraph(rows){
   c.clearRect(0,0,W,H);
   if(!rows.length){ c.fillStyle="#7d8794"; c.font="40px sans-serif";
     c.fillText("取得中…",30,80); return; }
-  var x0=30, x1=W-20, y1=H-64, y0=56, bw=(x1-x0)/24;
+  var x0=TV?32:30, x1=W-(TV?20:20), y1=H-(TV?84:64), y0=TV?72:56, bw=(x1-x0)/24;
+  var fsRain=TV?42:30;
   c.strokeStyle="rgba(255,255,255,.14)"; c.lineWidth=2;
   c.beginPath(); c.moveTo(x0,y1); c.lineTo(x1,y1); c.stroke();
   c.textAlign="center";
@@ -9119,9 +9166,9 @@ function drawRainGraph(rows){
     if(bh>0) c.fillRect(x0+bw*r.h+3, y1-bh, bw-6, bh);
     else c.fillRect(x0+bw*r.h+3, y1-5, bw-6, 5);
     if(r.h%3===0){
-      c.fillStyle="#c9d2dc"; c.font="700 30px sans-serif";
+      c.fillStyle="#c9d2dc"; c.font="700 "+fsRain+"px sans-serif";
       c.fillText(p+"%", x0+bw*r.h+bw/2, y1-bh-12);
-      c.fillStyle="#949eac"; c.font="30px sans-serif";
+      c.fillStyle="#949eac"; c.font=fsRain+"px sans-serif";
       c.fillText(r.h, x0+bw*r.h+bw/2, H-14);
     }
   });

@@ -13,6 +13,12 @@ self.addEventListener("activate", function(e){
 });
 self.addEventListener("fetch", function(e){
   if(e.request.method !== "GET") return;
+  /* Same-origin only: intercepting cross-origin requests put
+     this worker in the path of the TV HLS manifest/segments
+     and the weather/news APIs; the NHK manifest then failed
+     in Brave (manifestLoadError, 2026-12-29). Let the browser
+     fetch other origins directly. */
+  if(new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     fetch(e.request, {cache:"no-store"}).catch(function(){
       return caches.match(e.request);
