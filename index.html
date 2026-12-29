@@ -168,7 +168,7 @@
      the TV content off to the left and pushes the credit off
      the right edge. Default (no param) stays 2340x1080. */
   body.tv #fit { width:1920px; }
-  body.tv #header { width:1920px; height:104px; padding:0 64px; }
+  body.tv #header { width:1920px; height:104px; padding:0 150px; }
   body.tv #dateClock { font-size:36px; }
   body.tv #clock { margin-left:20px; }
   body.tv #clock .sec { font-size:24px; }
@@ -177,11 +177,11 @@
   body.tv #examCountdown { font-size:28px; margin:0 auto; padding:5px 20px; }
   body.tv #weatherSummary { font-size:31px; }
   body.tv #screens { width:1920px; top:104px; height:716px; }
-  body.tv .screen { padding:8px; }
+  body.tv .screen { padding:8px 140px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
   /* right info column (x 1352..1884), YouTube occupies the left */
-  body.tv #newsGrid { margin-left:1284px; display:flex; flex-direction:column;
+  body.tv #newsGrid { margin-left:1150px; display:flex; flex-direction:column;
     gap:8px; height:100%; }
   /* chat wrapper flattened: all 7 cards share the column height
      (otherwise main takes 57% and the 6 bubbles crush/overflow,
@@ -199,14 +199,14 @@
   body.tv .newsBubble .headline { font-size:30px; line-height:1.18;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
-  body.tv #graphRow { margin-left:1284px; grid-template-columns:1fr;
+  body.tv #graphRow { margin-left:1150px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
   body.tv .graphCard { padding:10px 20px; overflow:hidden; }
   body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
   body.tv .graphCard canvas { height:238px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:8px; bottom:36px;
-    width:1904px; height:206px; margin:0; gap:12px; z-index:35; }
+  body.tv #weekRow { position:absolute; left:140px; bottom:36px;
+    width:1640px; height:206px; margin:0; gap:12px; z-index:35; }
   body.tv .dayCard { padding:10px 4px 6px; border-radius:20px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
@@ -215,16 +215,19 @@
   body.tv .dayCard .wrain { font-size:22px; line-height:1.12; }
   /* rain interrupt: radar + warning above the weekly band,
      YouTube hidden so the warning is unmissable */
-  body.tv #rainLayout { grid-template-columns:1270px 1fr; gap:24px; }
+  body.tv #rainLayout { grid-template-columns:1100px 1fr; gap:24px; }
   body.tv #warnCard { padding:36px 36px; }
   body.tv #warnHead { font-size:60px; margin-bottom:30px; }
   body.tv #warnBody { font-size:46px; }
   body.tv #warnSub { font-size:42px; margin-top:36px; }
   body.tv[data-screen="rain"] #ytBox { display:none; }
   body.tv #dots { width:1920px; bottom:10px; }
-  body.tv #updated { left:64px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
+  body.tv #updated { left:150px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
   body.tv #tap { right:500px; top:auto; bottom:6px; font-size:18px; }
-  body.tv #voiceCredit { right:64px; bottom:10px; font-size:16px; line-height:1.2; }
+  body.tv #voiceCredit { right:150px; bottom:10px; font-size:16px; line-height:1.2; }
+  body.tv #ytBox { left:140px; width:1140px; }
+  body.tv #ytBox video { width:1140px; }
+  body.tv #testMark { left:150px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -304,7 +307,7 @@
   </div>
   <div id="tap">タップで全画面</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
-  <div id="testMark">更新テスト ah</div>
+  <div id="testMark">更新テスト ai</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
 <script>
@@ -318,7 +321,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229ah";
+var PAGE_VERSION = "20261229ai";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -548,7 +551,7 @@ function fit(){
        squeeze in a windowed tab is preferable to margins
        (2026-12-29, real TV photo). */
     $("fit").style.transform =
-      "translate(-50%,-50%) scale("+(innerWidth/1920*1.06)+","+
+      "translate(-50%,-50%) scale("+(innerWidth/1920*1.14)+","+
       (innerHeight/1080)+")";
     return;
   }
