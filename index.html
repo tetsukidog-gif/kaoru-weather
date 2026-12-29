@@ -142,9 +142,10 @@
      Info-program layout (2026-12-29): YouTube big at centre-left
      (1280x720, video only, no label), info around it - header on
      top, news list / graphs in the right column, weekly weather
-     band along the bottom. fit() scales TV to 88% for overscan
-     safe area (93% still clipped left/right/bottom on the real
-     TV, 2026-12-29 photo). #fit must also shrink to the 1920
+     band along the bottom. fit() scales TV to 86% and sits it
+     high for overscan safe area (93% clipped, and at 88% the
+     weekly band's rain % still sat at the very bottom edge on
+     the real TV, 2026-12-29 photos). #fit must also shrink to the 1920
      design width, otherwise the 2340-wide phone stage centres
      the TV content off to the left and pushes the credit off
      the right edge. Default (no param) stays 2340x1080. */
@@ -157,7 +158,7 @@
   body.tv #screenTitle.warn { font-size:34px; }
   body.tv #examCountdown { font-size:28px; margin:0 auto; padding:5px 20px; }
   body.tv #weatherSummary { font-size:31px; }
-  body.tv #screens { width:1920px; top:104px; height:748px; }
+  body.tv #screens { width:1920px; top:104px; height:712px; }
   body.tv .screen { padding:10px 36px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
@@ -186,14 +187,14 @@
   body.tv .graphCard h3 { font-size:34px; }
   body.tv .graphCard canvas { height:262px; }
   /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:36px; bottom:30px;
-    width:1848px; height:184px; margin:0; gap:14px; z-index:35; }
-  body.tv .dayCard { padding:8px 4px 0; border-radius:20px; overflow:hidden; }
-  body.tv .dayCard .dow { font-size:28px; display:inline; line-height:1.1; }
-  body.tv .dayCard .wicon { font-size:46px; line-height:1.1; }
-  body.tv .dayCard .wcond { font-size:24px; line-height:1.15; }
-  body.tv .dayCard .wtemp { font-size:32px; line-height:1.15; }
-  body.tv .dayCard .wrain { font-size:22px; line-height:1.15; }
+  body.tv #weekRow { position:absolute; left:36px; bottom:46px;
+    width:1848px; height:206px; margin:0; gap:14px; z-index:35; }
+  body.tv .dayCard { padding:10px 4px 6px; border-radius:20px; overflow:hidden; }
+  body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
+  body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
+  body.tv .dayCard .wcond { font-size:23px; line-height:1.12; }
+  body.tv .dayCard .wtemp { font-size:31px; line-height:1.12; }
+  body.tv .dayCard .wrain { font-size:22px; line-height:1.12; }
   /* rain interrupt: radar + warning above the weekly band,
      YouTube hidden so the warning is unmissable */
   body.tv #rainLayout { grid-template-columns:1240px 1fr; gap:24px; }
@@ -202,10 +203,10 @@
   body.tv #warnBody { font-size:46px; }
   body.tv #warnSub { font-size:42px; margin-top:36px; }
   body.tv[data-screen="rain"] #ytBox { display:none; }
-  body.tv #dots { width:1920px; bottom:220px; }
-  body.tv #updated { left:1352px; top:854px; bottom:auto; font-size:18px; }
-  body.tv #tap { right:36px; top:854px; bottom:auto; font-size:18px; }
-  body.tv #voiceCredit { right:36px; bottom:4px; font-size:16px; }
+  body.tv #dots { width:1920px; bottom:14px; }
+  body.tv #updated { left:36px; top:auto; bottom:12px; font-size:18px; }
+  body.tv #tap { right:470px; top:auto; bottom:10px; font-size:18px; }
+  body.tv #voiceCredit { right:36px; bottom:12px; font-size:16px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -214,11 +215,11 @@
      moves constantly and runs on Japan time. Video only, no
      label. Muted autoplay; click for sound, so it never clashes
      with the voice chime. */
-  #ytBox { position:absolute; left:36px; top:114px; width:1280px;
-    height:720px; z-index:55; border-radius:16px; overflow:hidden;
+  #ytBox { position:absolute; left:36px; top:108px; width:1244px;
+    height:700px; z-index:55; border-radius:16px; overflow:hidden;
     border:3px solid rgba(255,255,255,.3);
     box-shadow:0 12px 40px rgba(0,0,0,.55); background:#000; }
-  #ytBox video { display:block; width:1280px; height:720px; border:0;
+  #ytBox video { display:block; width:1244px; height:700px; border:0;
     pointer-events:none; background:#000; object-fit:cover; }
   /* transparent shield: clicks land on the page (fullscreen + audio
      unlock for the whole page), never on the YouTube player, so the
@@ -349,10 +350,10 @@ function periodOf(h){ if(h>=22||h<6) return "nightmode"; if(h<10) return "mornin
   if(h<16) return "day"; if(h<19) return "evening"; return "night"; }
 function fit(){
   var s = Math.min(innerWidth/DESIGN_W, innerHeight/1080);
-  if(TV) s *= 0.88; /* overscan safe area: TV edges get cut off */
-  /* TV sits a touch high: bottom (weekly band) clipped first */
+  if(TV) s *= 0.86; /* overscan safe area: TV edges get cut off */
+  /* TV sits high: bottom (weekly band) clipped first */
   $("fit").style.transform =
-    "translate(-50%,"+(TV?"-52%":"-50%")+") scale("+s+")";
+    "translate(-50%,"+(TV?"-53%":"-50%")+") scale("+s+")";
 }
 addEventListener("resize", fit); fit();
 function pad2(n){ return (n<10?"0":"")+n; }
