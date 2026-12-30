@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.18.0</div>
+  <div id="patchMark">Version 1.18.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230u";
+var PAGE_VERSION = "20261230v";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -791,6 +791,12 @@ if(/[?&]remote=1/.test(location.search)){
   addEventListener("focus", pollVersion);
   addEventListener("online", pollVersion);
   pollVersion();
+  /* Heartbeat for the tv.html shell (2026-12-30, TV froze):
+     if this page's JS stalls, the shell reloads the iframe
+     while keeping fullscreen. */
+  setInterval(function(){
+    try{ parent.postMessage("kaoru-heartbeat", location.origin); }catch(e){}
+  }, 5000);
 })();
 var TV = /[?&]tv=1/.test(location.search);
 var DESIGN_W = TV ? 1920 : 2340;
@@ -1101,6 +1107,8 @@ if(TV){
        YouTube playlist load / player ready, because a fresh
        embed starts unshuffled. */
     var ytShuffle = false, ytShuffleSent = false;
+    var ytLastProgressAt = Date.now(), ytLastTime = -1,
+        ytPlayerState = -1, ytStallStage = 0, ytReloads = 0;
     try{ ytShuffle =
       localStorage.getItem("kaoruYtShuffle") === "1"; }catch(e){}
     function applyYtShuffle(){
@@ -1162,6 +1170,14 @@ if(TV){
       }
       if(d.event === "infoDelivery" && d.info){
         var info = d.info;
+        if(typeof info.playerState === "number")
+          ytPlayerState = info.playerState;
+        if(typeof info.currentTime === "number" &&
+           Math.abs(info.currentTime - ytLastTime) > 0.5){
+          ytLastTime = info.currentTime;
+          ytLastProgressAt = Date.now();
+          ytStallStage = 0; ytReloads = 0;
+        }
         if(info.playerState === 1){
           ytWasPlaying = true;
           if(ytShuffle && !ytShuffleSent) applyYtShuffle();
@@ -1247,6 +1263,8 @@ if(TV){
           ytSrc += "&origin=" + encodeURIComponent(location.origin);
         ytReady = false; ytWasPlaying = false;
         ytBlocked = false; ytAttempts = 0; ytShuffleSent = false;
+        ytLastProgressAt = Date.now(); ytLastTime = -1;
+        ytPlayerState = -1; ytStallStage = 0;
         setYtAudible(false);
         if(ytFrame.src !== ytSrc) ytFrame.src = ytSrc;
         scheduleYtUnmute();
@@ -1337,11 +1355,29 @@ if(TV){
     /* No capture-phase video "error" handler: source changes
        fire it and, with one channel, it reload-looped. hls.js
        fatal errors and the watchdog below cover real stalls. */
+    /* Stall watchdog (2026-12-30, TV froze): a frozen frame
+       often still reports readyState>=3 and paused=false, so
+       progress itself is the only reliable signal. YouTube
+       was exempt before, so a paused/stalled embed froze
+       forever; now nudge play first, then reload the embed
+       (capped, so a blocked player cannot reload-loop). */
     setInterval(function(){
-      if(retryTimer || youtubeActive) return;
+      if(retryTimer) return;
       if(Date.now() - loadStartedAt < 30000) return;
-      if(Date.now() - lastProgressAt > 35000 &&
-         !(v.readyState >= 3 && !v.paused)) scheduleRetry();
+      if(youtubeActive){
+        if(Date.now() - ytLastProgressAt < 25000) return;
+        ytStallStage++;
+        ytLastProgressAt = Date.now();
+        if(ytPlayerState === 0){ ytCommand("nextVideo"); return; }
+        if(ytStallStage === 1){
+          if(!ytAudible) ytCommand("mute");
+          ytCommand("playVideo");
+          return;
+        }
+        if(ytReloads < 3){ ytReloads++; load(idx); }
+        return;
+      }
+      if(Date.now() - lastProgressAt > 25000) scheduleRetry();
     }, 5000);
     /* auto-rotate unless pinned by config (skip with 1 channel) */
     setInterval(function(){
@@ -1610,7 +1646,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.18.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.18.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }

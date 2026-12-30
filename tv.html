@@ -47,10 +47,21 @@ function pokeInner(){
 }
 document.addEventListener("click", function(){ goFullscreen(); pokeInner(); });
 document.addEventListener("keydown", function(){ goFullscreen(); pokeInner(); });
+var lastHeartbeat = Date.now();
 addEventListener("message", function(e){
-  if(e.origin === location.origin && e.data === "kaoru-fullscreen")
-    goFullscreen();
+  if(e.origin !== location.origin) return;
+  if(e.data === "kaoru-fullscreen") goFullscreen();
+  if(e.data === "kaoru-heartbeat") lastHeartbeat = Date.now();
 });
+/* If the inner display's JS freezes (2026-12-30 TV froze),
+   reload just the iframe; the shell keeps fullscreen and
+   the remote pin/sound unlock live in localStorage. */
+setInterval(function(){
+  if(Date.now() - lastHeartbeat < 30000) return;
+  lastHeartbeat = Date.now();
+  var f = document.getElementById("inner");
+  f.src = "index.html?" + q.join("&") + "&_t=" + Date.now();
+}, 5000);
 document.addEventListener("fullscreenchange", function(){
   document.getElementById("hint").style.display =
     document.fullscreenElement ? "none" : "";
