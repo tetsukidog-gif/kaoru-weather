@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.10.3</div>
+  <div id="patchMark">Version 1.10.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230b";
+var PAGE_VERSION = "20261230c";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -988,7 +988,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.10.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.10.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12278,7 +12278,7 @@ var CAT_COLORS = {"福山":"#ffb35c","新店":"#ff8fb3","広島":"#7fd4ff",
 /* B1 list order: local categories first (pattern A1) */
 var GRID_ORDER = ["福山","広島","新店","全国","ネット","炎上","ゴシップ","岡山","ワールド"];
 var NEAR = ["福山","尾道","府中","笠岡","井原","神辺","松永","鞆","沼隈","新市","駅家","芦田","里庄","矢掛"];
-var OPEN_WORDS = ["オープン","開店","開業","グランドオープン","リニューアル"];
+var OPEN_WORDS = ["オープン","開店","開業","グランドオープン","リニューアル","OPEN","新店","出店"];
 var BORING = ["おはよう日本","アメダスの記録","指定しました","説明会を開催",
   "募集します","についてお知らせ","入札","プロポーザル"];
 /* Weather-forecast headlines are already covered by the weather screens,
@@ -12393,8 +12393,17 @@ function filterNewsItems(cat, rawItems, maxAgeDays){
       pub:it.pubDate || "",
       detail:(function(){ try{ return detailOf(it.description || it.content, t, sourceOf(it.title)); }catch(e){ return ""; } })()};
     if(cat==="新店"){
-      if(OPEN_WORDS.some(function(w){ return t.indexOf(w)>=0; }) &&
-         NEAR.some(function(p){ return t.indexOf(p)>=0; }) && usable(t) &&
+      /* Judge place/opening on the RAW title: cleanTitle strips
+         a leading 【福山市】 and the source suffix, so the
+         cleaned title often has no place name left, and the
+         40-char cap rejected most real openings (山岡家
+         2026-12-28) -- 新店 looked frozen on old short items
+         while the cache kept them for 30 days. */
+      var raw = it.title || "";
+      if(OPEN_WORDS.some(function(w){ return raw.indexOf(w)>=0; }) &&
+         NEAR.some(function(p){ return raw.indexOf(p)>=0; }) &&
+         usable(t, 72) && raw.indexOf("閉店")<0 &&
+         raw.indexOf("閉館")<0 &&
          !isWeatherForecast(t)) out.push(item);
     } else if(usable(t, (cat==="ネット"||cat==="炎上"||cat==="ゴシップ"||cat==="福山") ? 72 : 40) &&
               !isWeatherForecast(t)) out.push(item);
@@ -12793,7 +12802,8 @@ function fetchNews(){
       "福山":["福山市 when:2d", 2],
       "ネット":["ネット 話題 when:2d", 2],
       "炎上":["炎上 when:2d", 2],
-      "ゴシップ":["芸能 (熱愛 OR ゴシップ OR スキャンダル) when:2d", 2]
+      "ゴシップ":["芸能 (熱愛 OR ゴシップ OR スキャンダル) when:2d", 2],
+      "新店":["福山 新店 オープン when:30d", 30]
     };
     var retryPending = 0;
     Object.keys(FALLBACK).forEach(function(cat, idx){
@@ -12823,18 +12833,28 @@ function fetchNews(){
     "炎上":["炎上 話題 when:2d","SNS 炎上 when:2d"],
     "ネット":["ネット 話題 when:2d","SNS 話題 when:2d"],
     "ゴシップ":["芸能 話題 when:2d","芸能 スキャンダル when:2d"],
-    "福山":["福山 when:2d","福山市 when:2d"]
+    "福山":["福山 when:2d","福山市 when:2d"],
+    "新店":["福山 新店 オープン when:30d","福山 グランドオープン when:30d"]
   };
   function retryEmpty(round){
     var empty = NEWS_QUERIES.filter(function(cq){
-      return !(merged[cq[0]] && merged[cq[0]].length);
+      if(!(merged[cq[0]] && merged[cq[0]].length)) return true;
+      /* 新店 cache lives 30d, so a failed/empty fetch left the
+         same headline for weeks and looked un-updated. If the
+         newest 新店 item is over a week old, retry with the
+         alternate queries even though the category is non-empty. */
+      if(cq[0]==="新店"){
+        var newest = Math.max.apply(null, merged[cq[0]].map(function(it){ return pubTime(it.pub)||0; }));
+        return Date.now()-newest > 7*24*3600*1000;
+      }
+      return false;
     });
     if(!empty.length || round > 2){ saveNews(); return; }
     var left = empty.length;
     empty.forEach(function(cq, idx){
       setTimeout(function(){
         var alt = (ALT_QUERIES[cq[0]] || [])[round-1];
-        fetchCategory(cq[0], alt || cq[1], 0, alt ? 2 : undefined,
+        fetchCategory(cq[0], alt || cq[1], 0, alt ? (cq[0]==="新店" ? 30 : 2) : undefined,
                       round % 2 === 1).then(function(items){
           if(items.length){
             merged[cq[0]] = items;
