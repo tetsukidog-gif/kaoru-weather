@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.12.0</div>
+  <div id="patchMark">Version 1.13.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230g";
+var PAGE_VERSION = "20261230h";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -754,7 +754,12 @@ if(TV){
       /* TOKYO MX via Rakuten R Channel (chosen 2026-12-30):
          HLS 200, CORS *, up to 1280x720, AAC stereo 48kHz
          measured same day. Ads may appear. */
-      {id:"tokyo-mx", name:"TOKYO MX",
+      /* vol/gain: per-channel loudness (2026-12-30, Tetsuki
+         "oto chiisai"). Default vol 0.5 gain 1; TOKYO MX
+         measured far quieter than NOW ROCK, so vol 1.0 plus
+         WebAudio gain 3 behind a limiter. Other channels
+         keep their previous level. */
+      {id:"tokyo-mx", name:"TOKYO MX", vol:1.0, gain:3,
        src:"https://rch01e-alive-hls.akamaized.net/38fb45b25cdb05a1/out/v1/972b41fe8a694e51a874f3693d55031f/index.m3u8"},
       {id:"youtube-kuma", name:"熊五郎お兄さんのDIY", type:"youtube",
        src:"https://www.youtube.com/embed?listType=playlist&list=UUsOQ8NbS2hCLNb2j6YYJRwA&autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"}
@@ -787,9 +792,74 @@ if(TV){
        as a message). Unmute attempts are gated so a blocked
        attempt cannot pause the picture repeatedly. */
     var soundOn = false, unmuteTimer = null, unmuteTries = 0;
+    /* Per-channel gain via WebAudio (2026-12-30): element
+       volume caps at 1.0, so quiet channels (TOKYO MX) get
+       extra gain behind a DynamicsCompressor limiter.
+       Safety: the media-element source is created ONLY
+       after the AudioContext is confirmed running -- a
+       suspended context would silence the TV entirely.
+       Until then plain element volume applies. */
+    var tvActx = null, tvGainNode = null, tvCompNode = null,
+        tvSrcNode = null;
+    function channelVol(){ return CHANNELS[idx].vol || 0.5; }
+    function channelGain(){ return CHANNELS[idx].gain || 1; }
+    function applyChannelVolume(){ v.volume = channelVol(); }
+    function applyTvGain(){
+      if(!tvGainNode || !tvActx) return;
+      var g = channelGain(), t = tvActx.currentTime;
+      try{
+        tvGainNode.gain.setTargetAtTime(g, t, 0.1);
+        /* limiter only when boosting; gain 1 stays transparent */
+        tvCompNode.threshold.setTargetAtTime(g > 1 ? -14 : 0, t, 0.1);
+        tvCompNode.ratio.setTargetAtTime(g > 1 ? 12 : 1, t, 0.1);
+      }catch(e){}
+    }
+    function ensureTvGain(){
+      if(tvSrcNode){
+        if(tvActx && tvActx.state === "suspended")
+          tvActx.resume().catch(function(){});
+        applyTvGain(); return;
+      }
+      if(!soundOn) return;
+      try{
+        if(!tvActx)
+          tvActx = new (window.AudioContext ||
+                        window.webkitAudioContext)();
+      }catch(e){ return; }
+      var connect = function(){
+        if(tvSrcNode || !tvActx || tvActx.state !== "running")
+          return;
+        try{
+          tvSrcNode = tvActx.createMediaElementSource(v);
+          tvGainNode = tvActx.createGain();
+          tvCompNode = tvActx.createDynamicsCompressor();
+          tvCompNode.knee.value = 20;
+          tvCompNode.attack.value = 0.003;
+          tvCompNode.release.value = 0.25;
+          tvSrcNode.connect(tvGainNode);
+          tvGainNode.connect(tvCompNode);
+          tvCompNode.connect(tvActx.destination);
+          applyTvGain();
+        }catch(e){ tvSrcNode = null; }
+      };
+      if(tvActx.state === "running"){ connect(); return; }
+      try{
+        var r = tvActx.resume();
+        if(r && r.then) r.then(connect).catch(function(){});
+      }catch(e){}
+    }
+    /* keep trying until the graph exists (permission may
+       arrive later via shell click / engagement) */
+    setInterval(function(){
+      if(soundOn && !youtubeActive) ensureTvGain();
+    }, 10000);
+    document.addEventListener("click", function(){
+      if(soundOn) ensureTvGain();
+    });
     function markSoundOn(){
       soundOn = true;
       try{ localStorage.setItem("kaoruTvSound","1"); }catch(e){}
+      ensureTvGain();
       if(typeof enableTvVideoSound === "function") enableTvVideoSound();
       if(typeof updateTapHint === "function") updateTapHint();
     }
@@ -811,7 +881,7 @@ if(TV){
     function tryUnmute(force){
       if(youtubeActive || soundOn || !v.muted || v.paused || v.readyState < 3) return;
       if(!force && autoplayAllowed() === false) return;
-      v.volume = 0.5; v.muted = false;
+      applyChannelVolume(); v.muted = false;
       setTimeout(function(){
         if(!v.muted && !v.paused){ markSoundOn(); return; }
         /* Blocked unmute paused it: restore picture at once. */
@@ -835,7 +905,7 @@ if(TV){
       if(youtubeActive) return;
       if(!v.paused && v.muted && !soundOn){ tryUnmute(false); return; }
       if(!v.paused && !v.muted){ markSoundOn(); return; }
-      v.volume = 0.5; v.muted = false;
+      applyChannelVolume(); v.muted = false;
       var pr = v.play();
       if(pr) pr.then(function(){
         if(!v.muted) markSoundOn();
@@ -869,6 +939,8 @@ if(TV){
       idx = ((i % CHANNELS.length) + CHANNELS.length) % CHANNELS.length;
       var ch = CHANNELS[idx];
       v.title = ch.name;
+      v.dataset.vol = String(ch.vol || 0.5);
+      applyChannelVolume(); applyTvGain();
       if(ch.type === "youtube"){
         youtubeActive = true;
         if(retryTimer){ clearTimeout(retryTimer); retryTimer = null; }
@@ -1072,7 +1144,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.12.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.13.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -11578,12 +11650,14 @@ var CHIME_VOLUME = 0.16, COUNTDOWN_VOLUME = 0.17; /* さらに半分 (2026-12-29
 /* TV video sound: muted autoplay; a click turns it on at 0.5.
    While an announcement plays, duck it to 0.08 so the voice
    stays clear, then restore. Phone mode has no video. */
-var TV_VIDEO_VOLUME = 0.5, TV_VIDEO_DUCK = 0.08;
+var TV_VIDEO_VOLUME = 0.5, TV_VIDEO_DUCK_RATIO = 0.16;
 var tvSoundOn = true, tvDucked = false; /* TV: sound wanted by default (2026-12-29) */
 function tvVideoEl(){ return TV ? document.getElementById("tvVideo") : null; }
 function applyTvVideoVolume(){
   var v = tvVideoEl(); if(!v) return;
-  v.volume = tvDucked ? TV_VIDEO_DUCK : TV_VIDEO_VOLUME;
+  var base = parseFloat(v.dataset && v.dataset.vol) ||
+             TV_VIDEO_VOLUME;
+  v.volume = tvDucked ? base * TV_VIDEO_DUCK_RATIO : base;
   if(!tvSoundOn) v.muted = true;
   else if(!v.muted) v.muted = false; /* never re-mute audible playback */
 }
