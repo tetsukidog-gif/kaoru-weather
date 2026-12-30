@@ -584,7 +584,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.20.3</div>
+  <div id="patchMark">Version 1.20.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -599,7 +599,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230ab";
+var PAGE_VERSION = "20261230ac";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1191,6 +1191,26 @@ if(TV){
         djCurrentTime = 0, djPrimed = false,
         ytCurrentSrc = "", ytVideoId = "", ytDuration = 0,
         ytCurrentTime = 0;
+    /* Random-repeat avoidance (2026-12-30 report: shuffle is
+       biased and the same song comes back). YouTube's own
+       setShuffle repeats recent songs, so keep a history of
+       the last 12 front songs (persisted) and rejection-sample
+       the DJ preload: if it landed on a recent song, skip it
+       in the background (max 6 skips, >=2.5s apart, only once
+       loaded) while the front song plays -- no audible cost. */
+    var ytRecent = [], djSkipCount = 0, djLastSkipAt = 0;
+    try{ ytRecent = JSON.parse(
+      localStorage.getItem("kaoruYtRecent") || "[]");
+      if(!Array.isArray(ytRecent)) ytRecent = [];
+    }catch(e){ ytRecent = []; }
+    function ytNoteRecent(id){
+      if(!id) return;
+      ytRecent = ytRecent.filter(function(x){ return x !== id; });
+      ytRecent.push(id);
+      while(ytRecent.length > 12) ytRecent.shift();
+      try{ localStorage.setItem("kaoruYtRecent",
+        JSON.stringify(ytRecent)); }catch(e){}
+    }
     function djSend(obj){
       if(!djFrame || !djFrame.contentWindow) return;
       try{ djFrame.contentWindow.postMessage(JSON.stringify(obj),
@@ -1254,13 +1274,20 @@ if(TV){
       }
     }
     function djCheckDedupe(){
-      if(!djFrame || !djReady || djFading) return;
-      if(djVideoId && ytVideoId && djVideoId === ytVideoId &&
-         djDedupedFor !== ytVideoId){
-        djDedupedFor = ytVideoId;
-        djWantPause = true;
-        djCommand("nextVideo");
-      }
+      if(!djFrame || !djReady || djFading || !djVideoId) return;
+      var recent = djVideoId === ytVideoId ||
+        ytRecent.indexOf(djVideoId) >= 0;
+      if(!recent){ djDedupedFor = ""; return; }
+      if(djSkipCount >= 6) return;
+      /* Only skip a loaded preload, and not more than once per
+         2.5s: infoDelivery fires repeatedly for the same id
+         while nextVideo is still loading. */
+      if(djState !== 1 && djState !== 2) return;
+      if(Date.now() - djLastSkipAt < 2500) return;
+      djLastSkipAt = Date.now(); djSkipCount++;
+      djDedupedFor = djVideoId;
+      djWantPause = true; djPrimed = false;
+      djCommand("nextVideo");
     }
     function djMaybePreload(){
       if(!ytDj || !youtubeActive || djFading ||
@@ -1269,7 +1296,7 @@ if(TV){
       if(djSrc === ytCurrentSrc){ djCheckDedupe(); return; }
       djSrc = ytCurrentSrc; djReady = false; djVideoId = "";
       djState = -1; djWantPause = true; djDedupedFor = "";
-      djCurrentTime = 0; djPrimed = false;
+      djCurrentTime = 0; djPrimed = false; djSkipCount = 0;
       djFrame.style.opacity = "0";
       djFrame.style.visibility = "visible";
       djFrame.src = ytCurrentSrc;
@@ -1286,7 +1313,8 @@ if(TV){
       incFrame.style.zIndex = "0"; incFrame.style.opacity = "1";
       incFrame.style.visibility = "visible";
       ytReady = true; ytWasPlaying = true; ytShuffleSent = true;
-      ytVideoId = djVideoId; ytDuration = 0; ytCurrentTime = 0;
+      ytVideoId = djVideoId; ytNoteRecent(ytVideoId);
+      ytDuration = 0; ytCurrentTime = 0;
       ytLastTime = -1; ytLastProgressAt = Date.now();
       ytPlayerState = 1; ytStallStage = 0;
       /* Old front becomes the next preload. Do NOT reload the
@@ -1298,7 +1326,7 @@ if(TV){
          while the front song plays. */
       djVideoId = ""; djState = -1;
       djWantPause = true; djDedupedFor = "";
-      djCurrentTime = 0; djPrimed = false;
+      djCurrentTime = 0; djPrimed = false; djSkipCount = 0;
       oldFrame.style.opacity = "0";
       oldFrame.style.visibility = "visible";
       oldFrame.style.zIndex = "0";
@@ -1452,6 +1480,7 @@ if(TV){
         if(info.videoData && info.videoData.video_id &&
            info.videoData.video_id !== ytVideoId){
           ytVideoId = info.videoData.video_id;
+          ytNoteRecent(ytVideoId);
           djCheckDedupe();
         }
         if(info.playerState === 0 && djReadyToFade())
@@ -1980,7 +2009,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.20.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.20.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
