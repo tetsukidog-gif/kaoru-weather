@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.13.0</div>
+  <div id="patchMark">Version 1.14.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230h";
+var PAGE_VERSION = "20261230i";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -13086,15 +13086,18 @@ try{
 }catch(e){}
 
 /* ---------- screen rotation (pattern B) ----------
-   Normal: B1 news (21s: main headline rotates 7s x 7)
-   <-> B2 weekly/graph (20s), slide.
-   Rain approaching: B3 interrupt for 45s, then back to the
-   screen that was showing; at most one interrupt per 30 min
-   so news is not hidden for hours while it keeps raining. */
-var SCREEN_MS = [63000, 20000], INTERRUPT_MS = 45000,
-    INTERRUPT_COOLDOWN_MS = 30*60000;
+   Normal: B1 news (63s) <-> B2 weekly/graph (20s), slide.
+   Rain mode (2026-12-30, Tetsuki: rain notice worked, keep
+   3-screen rotation until the rain stops): while the rain
+   judgement (forecast within 2h / radar rain near Fukuyama)
+   holds, cycle news 63s -> week 20s -> rain radar 30s.
+   When both judgements clear, return to the normal 2-screen
+   cycle. Test triggers still show the radar once for 45s. */
+var SCREEN_MS = [63000, 20000, 30000], INTERRUPT_MS = 45000;
 var curScreen = 0; /* 0 news, 1 week, 2 rain */
 var resumeScreen = 0, rotateTimer = null, lastInterruptAt = 0;
+var rainMode = false, forecastRain = false, radarRain = false,
+    testInterrupt = false;
 var TITLES = ["ニュース","週間と気温","⚠ 雨が近づいています"];
 var SCREEN_IDS = ["screenNews","screenWeek","screenRain"];
 function showScreen(idx, fromRight){
@@ -13117,29 +13120,47 @@ function showScreen(idx, fromRight){
 function scheduleRotate(){
   clearTimeout(rotateTimer);
   if(HOLD || FORCE_SCREEN) return;
+  var ms = (curScreen===2 && testInterrupt) ? INTERRUPT_MS
+                                             : SCREEN_MS[curScreen];
   rotateTimer = setTimeout(function(){
-    if(curScreen===2){ /* interrupt over: resume */
-      showScreen(resumeScreen, false);
-      scheduleRotate();
+    if(curScreen===2 && testInterrupt){
+      testInterrupt = false;
+      showScreen(rainMode ? 0 : resumeScreen, false);
+    } else if(rainMode){
+      showScreen((curScreen+1)%3, true);
+    } else if(curScreen===2){
+      showScreen(0, false);
     } else {
       showScreen(curScreen===0 ? 1 : 0, curScreen===0);
-      scheduleRotate();
     }
-  }, curScreen===2 ? INTERRUPT_MS : SCREEN_MS[curScreen]);
+    scheduleRotate();
+  }, ms);
+}
+function updateRainMode(){
+  var on = forecastRain || radarRain;
+  if(on === rainMode) return;
+  rainMode = on;
+  if(HOLD || FORCE_SCREEN) return;
+  if(on){
+    /* rain started/approaching: show radar first, then cycle */
+    if(curScreen!==2) showScreen(2, true);
+    scheduleRotate();
+    maybeChime();
+  } else {
+    /* rain stopped: back to normal 2-screen cycle */
+    if(curScreen===2) showScreen(0, false);
+    scheduleRotate();
+  }
 }
 function maybeInterrupt(info){
+  /* Kept for callers: entering rain mode is handled by
+     updateRainMode via setRainInfo/checkRadarRain. */
   if(!info || HOLD || FORCE_SCREEN) return;
-  var now = Date.now();
-  if(curScreen===2) return;
-  if(now - lastInterruptAt < INTERRUPT_COOLDOWN_MS) return;
-  lastInterruptAt = now;
-  resumeScreen = curScreen;
-  showScreen(2, true);
-  scheduleRotate();
-  maybeChime();
+  updateRainMode();
 }
 function showRadarTest(){
   if(HOLD || FORCE_SCREEN || curScreen===2) return;
+  testInterrupt = true;
   lastInterruptAt = Date.now();
   resumeScreen = curScreen;
   $("warnHead").textContent = "雨レーダー テスト表示";
@@ -13201,6 +13222,7 @@ function playRainAlertTest(){
      config.json "rainAlertTest" trigger. Plays even in quiet
      hours because it is an explicit test request. */
   if(HOLD || FORCE_SCREEN) return;
+  testInterrupt = true;
   lastInterruptAt = Date.now();
   if(curScreen !== 2) resumeScreen = curScreen;
   $("warnHead").textContent = "雨アナウンス テスト";
@@ -13210,8 +13232,15 @@ function playRainAlertTest(){
   playRainLoudVoice();
 }
 function setRainInfo(info){
-  if(info){
+  if(!info){
+    forecastRain = false;
+    if(!radarRain) state.rainInfo = null;
+    updateRainMode();
+    return;
+  }
+  {
     state.rainInfo = info;
+    if(info.source !== "radar") forecastRain = true;
     var head = info.startH!=null ?
       info.startH+"時ごろから雨" : "雨が近づいています";
     $("warnHead").textContent = head;
@@ -13219,7 +13248,7 @@ function setRainInfo(info){
     if(info.endH!=null) sub += "雨は"+info.endH+"時ごろまで<br>";
     if(info.maxProb) sub += "降水確率 "+info.maxProb+"%";
     $("warnSub").innerHTML = sub;
-    maybeInterrupt(info);
+    updateRainMode();
     maybeRainLoudAlert(info);
   }
 }
@@ -13232,14 +13261,18 @@ function checkRadarRain(){
     if(fr.kind==="actual" && fr.rainNear > 0.005) hit = fr;
     else if(fr.kind==="forecast" && fr.mins<=120 && fr.rainNear > 0.02) hit = fr;
   });
+  radarRain = !!hit;
   if(hit && !state.rainInfo){
     var startH = new Date(Date.now()+Math.max(0,hit.mins)*60000).getHours();
     setRainInfo({source:"radar", startH:startH, endH:null,
                  startAt:Date.now()+Math.max(0,hit.mins)*60000,
-                 maxProb: state.rainInfo ? state.rainInfo.maxProb : null});
+                 maxProb: null});
   } else if(hit && state.rainInfo) {
-    maybeInterrupt(state.rainInfo);
+    updateRainMode();
     maybeRainLoudAlert({startAt:Date.now()+Math.max(0,hit.mins)*60000});
+  } else if(!hit){
+    if(!forecastRain) state.rainInfo = null;
+    updateRainMode();
   }
 }
 
