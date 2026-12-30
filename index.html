@@ -584,7 +584,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.20.7</div>
+  <div id="patchMark">Version 1.20.8</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -599,7 +599,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230af";
+var PAGE_VERSION = "20261230ag";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1149,7 +1149,18 @@ if(TV){
        fresh embed follows the viewer's YouTube preference.
        loadModule/unloadModule("captions") is the IFrame API
        caption toggle; ON also pins the Japanese track. */
-    var ytCaptions = false, ytCaptionsSent = false;
+    var ytCaptions = false, ytCaptionsSent = false,
+        ytCaptionsTimers = [], djCaptionsTimers = [];
+    function pinJapaneseCaptions(cmd, timers){
+      timers.forEach(clearTimeout); timers.length = 0;
+      cmd("loadModule", ["captions"]);
+      [0, 700, 1800, 4000, 8000].forEach(function(ms){
+        timers.push(setTimeout(function(){
+          if(ytCaptions) cmd("setOption",
+            ["captions", "track", {languageCode:"ja"}]);
+        }, ms));
+      });
+    }
     try{ ytCaptions =
       localStorage.getItem("kaoruYtCaptions") === "1"; }catch(e){}
     function applyYtCaptions(force){
@@ -1163,10 +1174,10 @@ if(TV){
       if(!ytReady)
         ytSend({event:"listening", id:"ytFrame", channel:"widget"});
       if(ytCaptions){
-        ytCommand("loadModule", ["captions"]);
-        ytCommand("setOption",
-          ["captions", "track", {languageCode:"ja"}]);
+        pinJapaneseCaptions(ytCommand, ytCaptionsTimers);
       } else {
+        ytCaptionsTimers.forEach(clearTimeout);
+        ytCaptionsTimers = [];
         ytCommand("unloadModule", ["captions"]);
       }
       djApplySettings();
@@ -1200,6 +1211,11 @@ if(TV){
         djState = -1, djWantPause = false, djFading = false,
         djFadeTimer = null, djSrc = "", djDedupedFor = "",
         djCurrentTime = 0, djPrimed = false, djPrimeAt = 0,
+        djLoadAt = 0, djStateAt = 0, djVideoAt = 0,
+        djLastInfoAt = 0, djProgressAt = 0, djRecoverAt = 0,
+        djRecoverCount = 0, djBadVideoId = "",
+        djPendingNextUntil = 0, djPendingFadeMs = 1500,
+        djPendingAllowRecent = false,
         ytCurrentSrc = "", ytVideoId = "", ytDuration = 0,
         ytCurrentTime = 0;
     /* Random-repeat avoidance (2026-12-30 reports: shuffle is
@@ -1296,10 +1312,10 @@ if(TV){
       if(!djFrame || !djReady) return;
       djCommand("setShuffle", [ytShuffle]);
       if(ytCaptions){
-        djCommand("loadModule", ["captions"]);
-        djCommand("setOption",
-          ["captions", "track", {languageCode:"ja"}]);
+        pinJapaneseCaptions(djCommand, djCaptionsTimers);
       } else {
+        djCaptionsTimers.forEach(clearTimeout);
+        djCaptionsTimers = [];
         djCommand("unloadModule", ["captions"]);
       }
     }
@@ -1335,6 +1351,10 @@ if(TV){
       djFading = false; djReady = false; djVideoId = "";
       djState = -1; djWantPause = false; djSrc = "";
       djDedupedFor = ""; djCurrentTime = 0; djPrimed = false;
+      djLoadAt = 0; djStateAt = 0; djVideoAt = 0;
+      djLastInfoAt = 0; djProgressAt = 0; djRecoverAt = 0;
+      djRecoverCount = 0; djBadVideoId = "";
+      djPendingNextUntil = 0;
       if(djFrame){
         djCommand("pauseVideo"); djCommand("mute");
         djFrame.removeAttribute("src");
@@ -1372,6 +1392,9 @@ if(TV){
       djSrc = ytCurrentSrc; djReady = false; djVideoId = "";
       djState = -1; djWantPause = true; djDedupedFor = "";
       djCurrentTime = 0; djPrimed = false; djSkipCount = 0;
+      djLoadAt = Date.now(); djStateAt = djLoadAt;
+      djVideoAt = 0; djLastInfoAt = 0; djProgressAt = 0;
+      djRecoverAt = 0; djRecoverCount = 0; djBadVideoId = "";
       djFrame.style.opacity = "0";
       djFrame.style.visibility = "visible";
       djFrame.src = ytCurrentSrc;
@@ -1379,7 +1402,8 @@ if(TV){
     function djReadyToFade(allowRecent){
       if(!(ytDj && youtubeActive && ytIsPlaylist() &&
         djFrame && djReady && djVideoId && ytVideoId &&
-        djVideoId !== ytVideoId && !djFading)) return false;
+        djVideoId !== ytVideoId && djVideoId !== djBadVideoId &&
+        !djFading)) return false;
       /* Settled preload only (playing/paused, not buffering):
          fading into a still-loading preload is the "next
          sometimes inserts loading" report. */
@@ -1401,31 +1425,45 @@ if(TV){
        there is no gap -- then crossfade. Only on timeout fall
        back to a plain next. */
     var djNextTimer = null;
-    function djQueueNext(){
-      if(djStartFade(1500)) return true;
-      if(!(ytDj && youtubeActive && ytIsPlaylist() && ytFrame))
-        return false;
-      djMaybePreload();
-      if(djNextTimer) return true; /* already queued */
-      var t0 = Date.now();
+    function djArmPendingNext(ms, allowRecent, waitMs, extend){
+      /* Auto/ended callers fire repeatedly; only a manual
+         press may extend the deadline, otherwise a broken
+         preload would postpone the plain-next fallback
+         forever in silence. */
+      if(djPendingNextUntil && !extend) return;
+      djPendingFadeMs = ms;
+      djPendingAllowRecent = !!allowRecent;
+      djPendingNextUntil = Math.max(djPendingNextUntil,
+        Date.now() + waitMs);
+      if(djNextTimer) return;
       djNextTimer = setInterval(function(){
         if(!ytDj || !youtubeActive || !ytIsPlaylist()){
           clearInterval(djNextTimer); djNextTimer = null;
-          return;
+          djPendingNextUntil = 0; return;
         }
-        if(djStartFade(1500)){
+        if(djFading) return;
+        if(Date.now() > djPendingNextUntil){
           clearInterval(djNextTimer); djNextTimer = null;
-          return;
-        }
-        if(Date.now() - t0 > 8000){
-          clearInterval(djNextTimer); djNextTimer = null;
+          djPendingNextUntil = 0;
           ytCommand("nextVideo");
+          return;
         }
+        djMaybePreload();
+        djStartFade(djPendingFadeMs, djPendingAllowRecent);
       }, 250);
+    }
+    function djQueueNext(){
+      if(!(ytDj && youtubeActive && ytIsPlaylist() && ytFrame))
+        return false;
+      djArmPendingNext(1500, false, 15000, true);
+      djStartFade(1500);
       return true;
     }
     function djFinishFade(oldFrame, incFrame){
-      djFading = false;
+      djFading = false; djPendingNextUntil = 0;
+      if(djNextTimer){ clearInterval(djNextTimer);
+        djNextTimer = null; }
+      if(ytCaptions) applyYtCaptions(true);
       ytFrame = incFrame; djFrame = oldFrame;
       incFrame.id = "ytFrame"; oldFrame.id = "ytFrameDj";
       incFrame.style.zIndex = "0"; incFrame.style.opacity = "1";
@@ -1445,6 +1483,9 @@ if(TV){
       djVideoId = ""; djState = -1;
       djWantPause = true; djDedupedFor = "";
       djCurrentTime = 0; djPrimed = false; djSkipCount = 0;
+      djLoadAt = Date.now(); djStateAt = djLoadAt;
+      djVideoAt = 0; djLastInfoAt = 0; djProgressAt = 0;
+      djRecoverAt = 0; djRecoverCount = 0; djBadVideoId = "";
       oldFrame.style.opacity = "0";
       oldFrame.style.visibility = "visible";
       oldFrame.style.zIndex = "0";
@@ -1472,19 +1513,52 @@ if(TV){
          drifted well into the song. */
       if(djCurrentTime > 2) djCommand("seekTo", [0, true]);
       djCommand("playVideo");
-      /* Wait until the incoming song is really playing before
-         ramping: fading on a fixed timer while it was still
-         loading left a hole. Cap the wait so a stuck preload
-         cannot hold the fade forever. */
-      var waitT0 = Date.now(), rampT0 = 0;
+      /* Wait until the incoming song is really playing AND its
+         clock is advancing before ramping. The old fixed cap
+         ramped anyway after 4s, so a stuck preload faded the
+         front song out into silence/loading (2026-12-30
+         "DJ tsunagi umaku ikanai toki aru"). Now: hold the
+         ramp while the incoming song buffers, and abort back
+         to the front song (skipping the bad preload) if it
+         never starts or stalls mid-fade; the pending-next
+         timer then retries with the next preload pick. */
+      var waitT0 = Date.now(), rampElapsed = 0,
+          rampStarted = false, lastTick = Date.now(),
+          lastDjTime = djCurrentTime, lastProgress = Date.now(),
+          stallSince = 0;
+      function abortFade(){
+        clearInterval(djFadeTimer); djFadeTimer = null;
+        djFading = false; djWantPause = true; djPrimed = false;
+        djBadVideoId = djVideoId;
+        djState = -1; djStateAt = Date.now();
+        djRecoverAt = Date.now(); djRecoverCount++;
+        incFrame.style.opacity = "0";
+        incFrame.style.zIndex = "0";
+        oldFrame.style.opacity = "1";
+        ytCommand("setVolume", [ytVolume()]);
+        djCommand("mute"); djCommand("pauseVideo");
+        djCommand("nextVideo");
+      }
       if(djFadeTimer) clearInterval(djFadeTimer);
       djFadeTimer = setInterval(function(){
-        if(!rampT0){
-          if(djState === 1 || Date.now() - waitT0 > 4000)
-            rampT0 = Date.now();
-          else return;
+        var now = Date.now(), dt = now - lastTick;
+        lastTick = now;
+        if(djCurrentTime > lastDjTime + 0.25){
+          lastDjTime = djCurrentTime; lastProgress = now;
         }
-        var p = Math.min(1, (Date.now() - rampT0) / ms);
+        var playing = djState === 1 && now - lastProgress < 2500;
+        if(!rampStarted){
+          if(playing) rampStarted = true;
+          else if(now - waitT0 > 5000){ abortFade(); return; }
+          else return;
+        } else if(playing){
+          rampElapsed += dt; stallSince = 0;
+        } else {
+          if(!stallSince) stallSince = now;
+          if(now - stallSince > 6000){ abortFade(); return; }
+          return;
+        }
+        var p = Math.min(1, rampElapsed / ms);
         var target = ytVolume();
         ytCommand("setVolume", [Math.round(target * (1 - p))]);
         djCommand("setVolume", [Math.round(target * p)]);
@@ -1498,7 +1572,7 @@ if(TV){
     }
     function djHandle(d){
       if(d.event === "onReady"){
-        djReady = true;
+        djReady = true; djLastInfoAt = Date.now();
         djSend({event:"listening", id:"ytFrameDj",
                 channel:"widget"});
         djCommand("mute");
@@ -1510,15 +1584,25 @@ if(TV){
       }
       if(d.event === "infoDelivery" && d.info){
         var info = d.info;
-        if(typeof info.playerState === "number")
-          djState = info.playerState;
+        djLastInfoAt = Date.now();
+        if(typeof info.playerState === "number" &&
+           info.playerState !== djState){
+          djState = info.playerState; djStateAt = Date.now();
+        }
         if(info.videoData && info.videoData.video_id &&
            info.videoData.video_id !== djVideoId){
           djVideoId = info.videoData.video_id;
+          djVideoAt = Date.now();
+          if(djBadVideoId && djBadVideoId !== djVideoId)
+            djBadVideoId = "";
           djPrimed = false; djPrimeAt = 0;
+          if(ytCaptions) djApplySettings();
         }
-        if(typeof info.currentTime === "number")
+        if(typeof info.currentTime === "number"){
+          if(info.currentTime > djCurrentTime + 0.25)
+            djProgressAt = Date.now();
           djCurrentTime = info.currentTime;
+        }
         /* Prime early (not just 15s before the end): a clean,
            settled preload plays muted until ~0.8s so its start
            is buffered whenever "next" is pressed. Pausing the
@@ -1537,10 +1621,56 @@ if(TV){
              (djPrimeAt && Date.now() - djPrimeAt > 5000))
             djCommand("pauseVideo");
         }
+        if(djClean && djPrimed && info.playerState === 2)
+          djRecoverCount = 0;
         djCheckDedupe();
       }
     }
+    /* Preload watchdog: a preload stuck buffering/cued/on an
+       unplayable video used to stay unready for the whole
+       song (dedupe only skipped playing/paused preloads), so
+       the fade never happened and the end fell back to a
+       plain next with a loading gap. Skip it, and reload the
+       preload embed after repeated failures. */
+    function djRecoverPreload(){
+      var now = Date.now();
+      if(djFading || now - djRecoverAt < 6000) return;
+      djRecoverAt = now; djRecoverCount++;
+      djWantPause = true; djPrimed = false;
+      if(!djReady || djRecoverCount >= 3){
+        djReady = false; djVideoId = ""; djState = -1;
+        djLoadAt = now; djStateAt = now; djVideoAt = 0;
+        djLastInfoAt = 0; djProgressAt = 0; djBadVideoId = "";
+        djRecoverCount = 0; djSrc = ytCurrentSrc;
+        if(djFrame) djFrame.src = ytCurrentSrc;
+      } else {
+        djBadVideoId = djVideoId;
+        djState = -1; djStateAt = now;
+        djCommand("mute"); djCommand("nextVideo");
+      }
+    }
+    function djWatchPreload(){
+      if(!ytDj || !youtubeActive || djFading ||
+         !ytIsPlaylist() || !ytCurrentSrc) return;
+      djMaybePreload();
+      if(!djFrame || !djSrc) return;
+      var now = Date.now();
+      if(!djReady){
+        if(djLoadAt && now - djLoadAt > 12000)
+          djRecoverPreload();
+        return;
+      }
+      if(djState !== 1 && djState !== 2){
+        if(now - Math.max(djStateAt, djLoadAt, djVideoAt) > 7000)
+          djRecoverPreload();
+        return;
+      }
+      if(djState === 1 && djWantPause &&
+         now - Math.max(djProgressAt, djStateAt) > 6000)
+        djRecoverPreload();
+    }
     setInterval(function(){
+      djWatchPreload();
       if(!djReadyToFade()) return;
       /* Phantom-next guard: duration/currentTime can briefly
          belong to different songs right after a change, making
@@ -1556,8 +1686,11 @@ if(TV){
           djPrimed = true;
           djCommand("mute"); djCommand("playVideo");
         }
-        if(rem <= 6.5 && rem > 0)
-          djStartFade(Math.max(800, Math.min(5000, rem * 1000)));
+        if(rem <= 6.5 && rem > 0){
+          var fadeMs = Math.max(800, Math.min(5000, rem * 1000));
+          djArmPendingNext(fadeMs, true, 12000);
+          djStartFade(fadeMs, true);
+        }
       }
     }, 500);
     function setYtAudible(on){
@@ -1629,11 +1762,14 @@ if(TV){
            info.videoData.video_id !== ytVideoId){
           ytVideoId = info.videoData.video_id;
           if(ytFreshPending) ytMaybeFreshSkip();
-          else { ytNoteRecent(ytVideoId); djCheckDedupe(); }
+          else { ytNoteRecent(ytVideoId); djCheckDedupe();
+            if(ytCaptions) applyYtCaptions(true); }
         }
-        if(info.playerState === 0 && djReadyToFade(true) &&
-           (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3))
+        if(info.playerState === 0 && ytDj && ytIsPlaylist() &&
+           (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
+          djArmPendingNext(800, true, 12000);
           djStartFade(800, true);
+        }
         if(info.playerState === 1) djMaybePreload();
         if(typeof info.currentTime === "number" &&
            Math.abs(info.currentTime - ytLastTime) > 0.5){
@@ -1731,6 +1867,8 @@ if(TV){
         var ytSrc = ch.src;
         if(ytSrc.indexOf("cc_load_policy=") < 0)
           ytSrc += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
+        if(ytSrc.indexOf("cc_lang_pref=") < 0)
+          ytSrc += "&cc_lang_pref=ja";
         if(ytSrc.indexOf("origin=") < 0)
           ytSrc += "&origin=" + encodeURIComponent(location.origin);
         var ytWillReload = ytFrame.src !== ytSrc;
@@ -2201,7 +2339,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.20.7 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.20.8 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
