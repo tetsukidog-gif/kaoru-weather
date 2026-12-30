@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.29.2</div>
+  <div id="patchMark">Version 1.29.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -1523,8 +1523,11 @@ if(TV){
       var t = (d.textContent || "")
         .replace(/https?:\/\/\S+/g, "")
         .replace(/\s+/g, " ").trim();
-      /* Long comments flew past unreadable: cut them. */
-      if(t.length > 36) t = t.slice(0, 36) + "\u2026\u4ee5\u4e0b\u7565";
+      /* Long comments flew past unreadable: cut them.
+         Limit relaxed 36 -> 48 chars (2026-12-31, Tetsuki);
+         longer ones render smaller below so they do not
+         cover too much of the video. */
+      if(t.length > 48) t = t.slice(0, 48) + "\u2026\u4ee5\u4e0b\u7565";
       return t;
     }
     function nicoIsJapanese(t){
@@ -1548,7 +1551,8 @@ if(TV){
       if(len <= 5) font = nicoPick([42, 46, 50, 54]);
       else if(len <= 12) font = nicoPick([36, 40, 42, 46]);
       else if(len <= 22) font = nicoPick([32, 34, 36, 40]);
-      else font = nicoPick([28, 30, 32, 34]);
+      else if(len <= 36) font = nicoPick([28, 30, 32, 34]);
+      else font = nicoPick([25, 27, 29, 30]);
       var weight = Math.random() < 0.28 ? "700" : "600";
       if(!nicoMeasureCtx){
         try{ nicoMeasureCtx =
@@ -1609,7 +1613,8 @@ if(TV){
       var rect = {x:spot.x, y:spot.y - rise, w:boxW,
                   h:boxH + rise, el:el};
       nicoActive.push(rect);
-      var peak = 0.84 + Math.random() * 0.13;
+      var peak = (0.84 + Math.random() * 0.13) *
+        (len > 36 ? 0.88 : 1);
       var sway = Math.round((Math.random() * 2 - 1) * 22);
       var duration = Math.min(10500,
         6300 + len * 125 + Math.random() * 1800);
@@ -3429,7 +3434,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.29.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.29.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
