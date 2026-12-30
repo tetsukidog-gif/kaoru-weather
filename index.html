@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.15.3</div>
+  <div id="patchMark">Version 1.15.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,13 +592,19 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230o";
+var PAGE_VERSION = "20261230p";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
    only accepts allowlisted ids, so even if the topic leaks the
    worst case is the channel changes. No personal data sent. */
 var REMOTE_TOPIC = "kaoru-tv-ca0fc12a94be9fa693f5b3bc";
+/* ntfy.sh was unreachable from the Space remote server (403),
+   so publish/subscribe via two public ntfy instances instead
+   (2026-12-30). Both carry the same topic; TV dedups by time
+   guard and only accepts allowlisted ids. */
+var REMOTE_HOSTS = ["https://ntfy.adminforge.de",
+                    "https://ntfy.tedomum.fr"];
 var REMOTE_CHANNELS = [
   ["mbs","MBSニュース"],["fnn","FNNプライムオンライン"],
   ["now-rock","NOW ROCK"],["tokyo-mx","TOKYO MX"],
@@ -627,29 +633,42 @@ if(/[?&]remote=1/.test(location.search)){
       b.onclick = function(){
         st.textContent = c[1] + " を送信中…";
         var send = function(attempt){
-          return fetch("https://ntfy.sh/" + REMOTE_TOPIC,
-            {method:"POST", body:c[0], cache:"no-store", keepalive:true,
-             headers:{"Content-Type":"text/plain"}})
-            .then(function(r){
-              if(!r.ok) throw new Error("http " + r.status);
+          /* Publish to both ntfy hosts; success if either one
+             stores it (TV subscribes to both). */
+          var posts = REMOTE_HOSTS.map(function(host){
+            return fetch(host + "/" + REMOTE_TOPIC,
+              {method:"POST", body:c[0], cache:"no-store", keepalive:true,
+               headers:{"Content-Type":"text/plain"}})
+              .then(function(r){ if(!r.ok) throw new Error("http " + r.status);
+                                  return host; });
+          });
+          return Promise.all(posts.map(function(q){
+                   return q.catch(function(){ return null; }); }))
+            .then(function(hosts){
+              hosts = hosts.filter(function(h){ return h; });
+              if(!hosts.length) throw new Error("all hosts failed");
               /* Confirm ntfy actually stored it, so a silent
                  block (Shields etc.) is visible on the phone
                  instead of looking like the TV ignored it. */
-              return fetch("https://ntfy.sh/" + REMOTE_TOPIC +
-                           "/json?poll=1&since=1m", {cache:"no-store"})
-                .then(function(r2){ return r2.ok ? r2.text() : ""; })
-                .then(function(t){
-                  var seen = false;
+              return Promise.all(hosts.map(function(host){
+                return fetch(host + "/" + REMOTE_TOPIC +
+                             "/json?poll=1&since=1m", {cache:"no-store"})
+                  .then(function(r2){ return r2.ok ? r2.text() : ""; })
+                  .catch(function(){ return ""; });
+              })).then(function(texts){
+                var seen = false;
+                texts.forEach(function(t){
                   t.split("\n").forEach(function(line){
                     try{ var m = JSON.parse(line);
                          if(m.event === "message" &&
                             String(m.message).trim() === c[0]) seen = true;
                     }catch(e){}
                   });
-                  st.textContent = seen
-                    ? c[1] + " に送信OK（TV反映まで数秒）"
-                    : c[1] + " に送信しました（確認中・TVを見てください）";
                 });
+                st.textContent = seen
+                  ? c[1] + " に送信OK（TV反映まで数秒）"
+                  : c[1] + " に送信しました（確認中・TVを見てください）";
+              });
             })
             .catch(function(e){
               if(attempt < 1){ send(attempt + 1); return; }
@@ -1174,7 +1193,7 @@ if(TV){
     /* ntfy remote (2026-12-30): phone ?remote=1 page publishes
        a channel id; only REMOTE_CHANNELS ids are accepted.
        Remote pin overrides config.json until "auto" is sent. */
-    var remoteSeen = {}, remoteLastTime = 0, remoteStatusTimer = null;
+    var remoteSeen = {}, remoteLastTime = 0, remoteLastMsg = "", remoteStatusTimer = null;
     function showRemoteStatus(text){
       setStatus(text);
       if(remoteStatusTimer) clearTimeout(remoteStatusTimer);
@@ -1212,30 +1231,40 @@ if(TV){
       /* SSE/poll replay old messages on (re)connect; never let
          an older replay override a newer tap. */
       if(m.time && m.time < remoteLastTime) return;
+      /* Same tap is published to both hosts with different ids;
+         ignore the twin arriving within 3 seconds. */
+      var msg = String(m.message).trim();
+      if(msg === remoteLastMsg && m.time &&
+         m.time - remoteLastTime <= 3) return;
+      remoteLastMsg = msg;
       if(m.time) remoteLastTime = m.time;
       applyRemote(String(m.message).trim(), false);
     }
-    try{
-      var es = new EventSource("https://ntfy.sh/" + REMOTE_TOPIC +
-                               "/sse?since=5m");
-      es.onmessage = function(ev){
-        try{ handleRemoteMsg(JSON.parse(ev.data)); }catch(e){}
-      };
-    }catch(e){}
+    REMOTE_HOSTS.forEach(function(host){
+      try{
+        var es = new EventSource(host + "/" + REMOTE_TOPIC +
+                                 "/sse?since=5m");
+        es.onmessage = function(ev){
+          try{ handleRemoteMsg(JSON.parse(ev.data)); }catch(e){}
+        };
+      }catch(e){}
+    });
     /* Poll fallback in case SSE is blocked (Brave Shields can
        stop cross-origin EventSource): every 10s, last 5 min,
        plus once immediately so a tap sent just before the TV
        page (re)loaded is not missed. */
     function pollRemote(){
-      fetch("https://ntfy.sh/" + REMOTE_TOPIC +
-            "/json?poll=1&since=5m", {cache:"no-store"})
-        .then(function(r){ return r.ok ? r.text() : ""; })
-        .then(function(t){
-          t.split("\n").forEach(function(line){
-            if(!line) return;
-            try{ handleRemoteMsg(JSON.parse(line)); }catch(e){}
-          });
-        }).catch(function(){});
+      REMOTE_HOSTS.forEach(function(host){
+        fetch(host + "/" + REMOTE_TOPIC +
+              "/json?poll=1&since=5m", {cache:"no-store"})
+          .then(function(r){ return r.ok ? r.text() : ""; })
+          .then(function(t){
+            t.split("\n").forEach(function(line){
+              if(!line) return;
+              try{ handleRemoteMsg(JSON.parse(line)); }catch(e){}
+            });
+          }).catch(function(){});
+      });
     }
     pollRemote();
     setInterval(pollRemote, 10000);
@@ -1316,7 +1345,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.15.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.15.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
