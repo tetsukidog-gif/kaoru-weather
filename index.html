@@ -311,14 +311,20 @@
   body.tv .dayCard .wcond { font-size:23px; line-height:1.12; }
   body.tv .dayCard .wtemp { font-size:31px; line-height:1.12; }
   body.tv .dayCard .wrain { font-size:22px; line-height:1.12; }
-  /* rain interrupt: radar + warning above the weekly band,
-     YouTube hidden so the warning is unmissable */
-  body.tv #rainLayout { grid-template-columns:1100px 1fr; gap:24px; }
-  body.tv #warnCard { padding:36px 36px; }
-  body.tv #warnHead { font-size:60px; margin-bottom:30px; }
-  body.tv #warnBody { font-size:46px; }
-  body.tv #warnSub { font-size:42px; margin-top:36px; }
-  body.tv[data-screen="rain"] #ytBox { display:none; }
+  /* rain screen on TV (2026-12-30, Tetsuki: "radar is hiding
+     the TV programme"): the video stays visible like the news
+     and week screens; radar + warning stack in the right info
+     column (x 1284..1872) instead of covering the video.
+     Column is 588px wide: radar 336px tall keeps the canvas
+     aspect, warning card takes the remaining ~334px. */
+  body.tv #rainLayout { margin-left:1272px; margin-right:36px;
+    display:flex; flex-direction:column; gap:12px; height:100%; }
+  body.tv #radarBigWrap { flex:none; height:336px; }
+  body.tv #warnCard { flex:1; min-height:0; overflow:hidden;
+    padding:22px 28px; }
+  body.tv #warnHead { font-size:38px; margin-bottom:14px; }
+  body.tv #warnBody { font-size:30px; line-height:1.5; }
+  body.tv #warnSub { font-size:26px; line-height:1.5; margin-top:16px; }
   body.tv #dots { width:1920px; bottom:10px; }
   body.tv #updated { left:36px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
   body.tv #tap { right:520px; top:auto; bottom:10px; font-size:16px;
@@ -548,7 +554,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.14.1</div>
+  <div id="patchMark">Version 1.14.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +569,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230j";
+var PAGE_VERSION = "20261230k";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -1144,7 +1150,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.13.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.14.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
