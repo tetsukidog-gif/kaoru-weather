@@ -206,7 +206,7 @@
      Below header/dots/version, never blocks taps. */
   #kaoruLayer { position:absolute; inset:0; z-index:30; pointer-events:none;
     transition:opacity .4s ease; }
-  body.tv #kaoruLayer { z-index:60; } /* above #ytBox (55) */
+  body.tv #kaoruLayer { z-index:65; } /* above #ytBox (55) */
   .kaoruVid { position:absolute; z-index:2; transform-origin:0 0;
     will-change:transform,opacity; pointer-events:none; }
   #kaoruShadow { position:absolute; z-index:1; width:150px; height:22px;
@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.20.0</div>
+  <div id="patchMark">Version 1.20.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230y";
+var PAGE_VERSION = "20261230z";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1925,7 +1925,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.20.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.20.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -14241,7 +14241,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
   });
   function ensureSrc(name){
     var v = els[name];
-    if(v && !v.src) v.src = KAORU_VIDEOS[name];
+    if(v && !v.src){ v.src = KAORU_VIDEOS[name];
+      srcSetAt[name] = performance.now(); }
   }
   function playClip(v, fromStart){
     if(fromStart){
@@ -14268,7 +14269,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
       (-m.ax*k)+"px,"+(-m.ay*k)+"px)";
     v.style.opacity = opacity;
   }
-  var startAt = performance.now(), lastDrawAt = 0, lastNow = -1;
+  var startAt = performance.now() - 1600, lastDrawAt = 0, lastNow = -1,
+      lastResumeAt = 0, srcSetAt = {};
   function draw(nowMs){
     requestAnimationFrame(draw);
     /* Old-phone lite: pose/style writes at ~20fps instead of
@@ -14280,7 +14282,12 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     lastDrawAt = nowMs;
     /* Rain interrupt: radar/warning must stay unmissable, so
        kaoru steps aside on both phone and TV there. */
-    var aside = typeof curScreen !== "undefined" && curScreen === 2;
+    /* TV rain screen: radar/warning sit in the right column
+       since 1.14.2, so kaoru need not step aside there; hiding
+       her read as "kaoru ga dete konakunatta" (2026-12-30).
+       Phone keeps the aside (warning is full-screen there). */
+    var aside = !TV && typeof curScreen !== "undefined" &&
+      curScreen === 2;
     layer.style.opacity = aside ? "0" : "1";
     if(aside){
       if(cur && els[cur] && !els[cur].paused) els[cur].pause();
@@ -14319,6 +14326,25 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
       if(pose.hidden){ if(!v.paused) v.pause(); }
       else if(v.paused) playClip(v, false);
     } else if(v.playbackRate !== 1) v.playbackRate = 1;
+    /* Watchdog (2026-12-30, "kaoru ga dete konakunatta" on TV):
+       a clip paused by the rain aside, an ended non-loop clip
+       whose last frame is transparent, or a data-URI load that
+       never produced a frame must not leave her invisible for
+       the rest of the segment. Resume/restart, and reload a
+       src that has produced no frame after 3s (throttled). */
+    if(!pose.hidden && nowMs - lastResumeAt > 1000){
+      if(v.ended && pose.remain > 0.5){
+        lastResumeAt = nowMs; playClip(v, true);
+      } else if(v.paused && v.readyState >= 2){
+        lastResumeAt = nowMs; playClip(v, false);
+      } else if(v.readyState === 0 && srcSetAt[cur] &&
+          nowMs - srcSetAt[cur] > 3000){
+        lastResumeAt = nowMs; srcSetAt[cur] = nowMs;
+        try{ v.removeAttribute("src"); v.load();
+          v.src = KAORU_VIDEOS[cur]; }catch(e){}
+        playClip(v, true);
+      }
+    }
     place(v, pose, (pose.hidden || seekPending(v)) ? 0 : fade);
     if(prev && prev !== cur){
       var pv = els[prev];
