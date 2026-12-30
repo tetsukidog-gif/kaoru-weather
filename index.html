@@ -584,7 +584,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.20.6</div>
+  <div id="patchMark">Version 1.20.7</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -599,7 +599,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230ae";
+var PAGE_VERSION = "20261230af";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1132,7 +1132,12 @@ if(TV){
       if(!youtubeActive || !ytFrame) return;
       if(!ytReady)
         ytSend({event:"listening", id:"ytFrame", channel:"widget"});
-      ytCommand("setShuffle", [ytShuffle]);
+      /* While a fresh-load random start is pending, keep
+         shuffle forced on so the skip picks randomly even in
+         DJ-only mode; ytFreshSettle restores the real setting. */
+      ytCommand("setShuffle",
+        [(typeof ytFreshPending !== "undefined" &&
+          ytFreshPending) ? true : ytShuffle]);
       ytShuffleSent = true;
       djApplySettings();
     }
@@ -1194,28 +1199,90 @@ if(TV){
     var djFrame = null, djReady = false, djVideoId = "",
         djState = -1, djWantPause = false, djFading = false,
         djFadeTimer = null, djSrc = "", djDedupedFor = "",
-        djCurrentTime = 0, djPrimed = false,
+        djCurrentTime = 0, djPrimed = false, djPrimeAt = 0,
         ytCurrentSrc = "", ytVideoId = "", ytDuration = 0,
         ytCurrentTime = 0;
-    /* Random-repeat avoidance (2026-12-30 report: shuffle is
-       biased and the same song comes back). YouTube's own
-       setShuffle repeats recent songs, so keep a history of
-       the last 12 front songs (persisted) and rejection-sample
-       the DJ preload: if it landed on a recent song, skip it
-       in the background (max 6 skips, >=2.5s apart, only once
-       loaded) while the front song plays -- no audible cost. */
-    var ytRecent = [], djSkipCount = 0, djLastSkipAt = 0;
-    try{ ytRecent = JSON.parse(
-      localStorage.getItem("kaoruYtRecent") || "[]");
-      if(!Array.isArray(ytRecent)) ytRecent = [];
-    }catch(e){ ytRecent = []; }
+    /* Random-repeat avoidance (2026-12-30 reports: shuffle is
+       biased, the same song comes back, still biased after the
+       first fix). YouTube's own setShuffle repeats recent
+       songs, so rejection-sample against a persisted history.
+       Strengthened: history is now the last 30 songs PER
+       PLAYLIST (a shared 12 across music/LoL/DIY diluted the
+       music history and let repeats through), preload skips
+       up to 10, and a preload sitting on a recent song is not
+       fade-ready, so "next" waits for a clean pick instead of
+       crossfading into a repeat. */
+    var ytRecent = [], ytRecentByList = {},
+        djSkipCount = 0, djLastSkipAt = 0;
+    try{ ytRecentByList = JSON.parse(
+      localStorage.getItem("kaoruYtRecent2") || "{}");
+      if(!ytRecentByList || typeof ytRecentByList !== "object" ||
+         Array.isArray(ytRecentByList)) ytRecentByList = {};
+    }catch(e){ ytRecentByList = {}; }
+    function ytListKey(src){
+      var m = /[?&]list=([^&]+)/.exec(src || ytCurrentSrc || "");
+      return m ? m[1] : "";
+    }
+    function ytRefreshRecent(){
+      var k = ytListKey();
+      ytRecent = (k && Array.isArray(ytRecentByList[k])) ?
+        ytRecentByList[k].slice() : [];
+    }
     function ytNoteRecent(id){
       if(!id) return;
       ytRecent = ytRecent.filter(function(x){ return x !== id; });
       ytRecent.push(id);
-      while(ytRecent.length > 12) ytRecent.shift();
-      try{ localStorage.setItem("kaoruYtRecent",
-        JSON.stringify(ytRecent)); }catch(e){}
+      while(ytRecent.length > 30) ytRecent.shift();
+      var k = ytListKey();
+      if(k){
+        ytRecentByList[k] = ytRecent.slice();
+        try{ localStorage.setItem("kaoruYtRecent2",
+          JSON.stringify(ytRecentByList)); }catch(e){}
+      }
+    }
+    /* Fresh-load random start (2026-12-30 report: reloading
+       starts the same song). A playlist embed always starts at
+       the playlist head; setShuffle only reorders what comes
+       after, so every reload / version self-update replayed
+       that same first song. In shuffle or DJ mode, treat the
+       head as not-yet-chosen: keep it muted, turn shuffle on,
+       skip it once (and keep skipping while the pick is in
+       the recent history, max 6), then settle and unmute.
+       This is initial selection before the song is heard, not
+       the mid-song auto-skip removed in 1.20.6. Shuffle OFF +
+       DJ OFF keeps plain playlist order from the head. */
+    var ytFreshPending = false, ytFreshSkips = 0,
+        ytFreshFromId = "", ytFreshLastSkipAt = 0,
+        ytFreshTimer = null;
+    function ytFreshSettle(){
+      if(!ytFreshPending) return;
+      ytFreshPending = false; ytFreshFromId = "";
+      if(ytFreshTimer){ clearTimeout(ytFreshTimer);
+        ytFreshTimer = null; }
+      /* Restore the user's real shuffle setting (the skip may
+         have forced it on for a DJ-only random start). */
+      ytCommand("setShuffle", [ytShuffle]);
+      ytShuffleSent = true;
+      if(ytVideoId) ytNoteRecent(ytVideoId);
+      djCheckDedupe();
+      if(youtubeActive && !ytAudible) scheduleYtUnmute();
+    }
+    function ytMaybeFreshSkip(){
+      if(!ytFreshPending || !youtubeActive || !ytReady ||
+         !ytVideoId) return;
+      var mustSkip = ytFreshSkips === 0 ||
+        ytRecent.indexOf(ytVideoId) >= 0;
+      if(!mustSkip){ ytFreshSettle(); return; }
+      if(ytFreshSkips >= 10){ ytFreshSettle(); return; }
+      /* One skip per landed video, spaced out: infoDelivery
+         repeats the same id while nextVideo is loading. */
+      if(ytFreshFromId === ytVideoId) return;
+      if(Date.now() - ytFreshLastSkipAt < 1200) return;
+      ytFreshFromId = ytVideoId;
+      ytFreshLastSkipAt = Date.now(); ytFreshSkips++;
+      ytCommand("mute");
+      ytCommand("setShuffle", [true]);
+      ytCommand("nextVideo");
     }
     function djSend(obj){
       if(!djFrame || !djFrame.contentWindow) return;
@@ -1263,6 +1330,8 @@ if(TV){
     }
     function djReset(){
       if(djFadeTimer){ clearInterval(djFadeTimer); djFadeTimer = null; }
+      if(typeof djNextTimer !== "undefined" && djNextTimer){
+        clearInterval(djNextTimer); djNextTimer = null; }
       djFading = false; djReady = false; djVideoId = "";
       djState = -1; djWantPause = false; djSrc = "";
       djDedupedFor = ""; djCurrentTime = 0; djPrimed = false;
@@ -1284,12 +1353,12 @@ if(TV){
       var recent = djVideoId === ytVideoId ||
         ytRecent.indexOf(djVideoId) >= 0;
       if(!recent){ djDedupedFor = ""; return; }
-      if(djSkipCount >= 6) return;
+      if(djSkipCount >= 10) return;
       /* Only skip a loaded preload, and not more than once per
-         2.5s: infoDelivery fires repeatedly for the same id
+         1.5s: infoDelivery fires repeatedly for the same id
          while nextVideo is still loading. */
       if(djState !== 1 && djState !== 2) return;
-      if(Date.now() - djLastSkipAt < 2500) return;
+      if(Date.now() - djLastSkipAt < 1500) return;
       djLastSkipAt = Date.now(); djSkipCount++;
       djDedupedFor = djVideoId;
       djWantPause = true; djPrimed = false;
@@ -1307,10 +1376,53 @@ if(TV){
       djFrame.style.visibility = "visible";
       djFrame.src = ytCurrentSrc;
     }
-    function djReadyToFade(){
-      return !!(ytDj && youtubeActive && ytIsPlaylist() &&
+    function djReadyToFade(allowRecent){
+      if(!(ytDj && youtubeActive && ytIsPlaylist() &&
         djFrame && djReady && djVideoId && ytVideoId &&
-        djVideoId !== ytVideoId && !djFading);
+        djVideoId !== ytVideoId && !djFading)) return false;
+      /* Settled preload only (playing/paused, not buffering):
+         fading into a still-loading preload is the "next
+         sometimes inserts loading" report. */
+      if(djState !== 1 && djState !== 2) return false;
+      /* Not a recent repeat (unless skips are exhausted or the
+         front song already ended and waiting would leave a
+         gap): "next" queues until dedupe lands a clean pick. */
+      if(!allowRecent && djSkipCount < 10 &&
+         ytRecent.indexOf(djVideoId) >= 0) return false;
+      return true;
+    }
+    /* Queued DJ next (2026-12-30 report: next sometimes
+       crossfades, sometimes inserts loading). The loading
+       cases were presses while the preload was still loading
+       or dedupe-skipping: djStartFade refused and the handler
+       fell back to front nextVideo (a loading gap). Now, in
+       DJ playlist mode, wait up to 8s for the preload to
+       become fade-ready -- the front song keeps playing, so
+       there is no gap -- then crossfade. Only on timeout fall
+       back to a plain next. */
+    var djNextTimer = null;
+    function djQueueNext(){
+      if(djStartFade(1500)) return true;
+      if(!(ytDj && youtubeActive && ytIsPlaylist() && ytFrame))
+        return false;
+      djMaybePreload();
+      if(djNextTimer) return true; /* already queued */
+      var t0 = Date.now();
+      djNextTimer = setInterval(function(){
+        if(!ytDj || !youtubeActive || !ytIsPlaylist()){
+          clearInterval(djNextTimer); djNextTimer = null;
+          return;
+        }
+        if(djStartFade(1500)){
+          clearInterval(djNextTimer); djNextTimer = null;
+          return;
+        }
+        if(Date.now() - t0 > 8000){
+          clearInterval(djNextTimer); djNextTimer = null;
+          ytCommand("nextVideo");
+        }
+      }, 250);
+      return true;
     }
     function djFinishFade(oldFrame, incFrame){
       djFading = false;
@@ -1342,8 +1454,8 @@ if(TV){
       djSrc = ytCurrentSrc;
       if(!ytAudible) scheduleYtUnmute();
     }
-    function djStartFade(ms){
-      if(!djReadyToFade()) return false;
+    function djStartFade(ms, allowRecent){
+      if(!djReadyToFade(allowRecent)) return false;
       djFading = true; djWantPause = false;
       var oldFrame = ytFrame, incFrame = djFrame;
       incFrame.style.visibility = "visible";
@@ -1400,13 +1512,31 @@ if(TV){
         var info = d.info;
         if(typeof info.playerState === "number")
           djState = info.playerState;
-        if(info.videoData && info.videoData.video_id)
+        if(info.videoData && info.videoData.video_id &&
+           info.videoData.video_id !== djVideoId){
           djVideoId = info.videoData.video_id;
+          djPrimed = false; djPrimeAt = 0;
+        }
         if(typeof info.currentTime === "number")
           djCurrentTime = info.currentTime;
-        if(info.playerState === 1) djPrimed = true;
-        if(djWantPause && !djFading && info.playerState === 1)
-          djCommand("pauseVideo");
+        /* Prime early (not just 15s before the end): a clean,
+           settled preload plays muted until ~0.8s so its start
+           is buffered whenever "next" is pressed. Pausing the
+           instant it starts (old behaviour) left it unbuffered
+           and the fade entry loaded instead. */
+        var djClean = djVideoId && djVideoId !== ytVideoId &&
+          ytRecent.indexOf(djVideoId) < 0;
+        if(djWantPause && !djFading && djClean && !djPrimed &&
+           (info.playerState === 2 || info.playerState === 5)){
+          djPrimed = true; djPrimeAt = Date.now();
+          djCommand("mute"); djCommand("setVolume", [0]);
+          djCommand("playVideo");
+        }
+        if(djWantPause && !djFading && info.playerState === 1){
+          if(!djPrimed || djCurrentTime >= 0.8 ||
+             (djPrimeAt && Date.now() - djPrimeAt > 5000))
+            djCommand("pauseVideo");
+        }
         djCheckDedupe();
       }
     }
@@ -1437,6 +1567,12 @@ if(TV){
     }
     function unmuteYouTube(force){
       if(!youtubeActive || !ytFrame) return;
+      if(ytFreshPending){
+        if(!force) return; /* stay muted until random start */
+        ytFreshPending = false; ytFreshFromId = "";
+        if(ytFreshTimer){ clearTimeout(ytFreshTimer);
+          ytFreshTimer = null; }
+      }
       if(ytBlocked && !force) return;
       if(!force && !soundWanted && !soundOn &&
          !(navigator.userActivation &&
@@ -1476,6 +1612,7 @@ if(TV){
       if(d.event === "onReady"){
         ytReady = true;
         if(youtubeActive && ytShuffle) applyYtShuffle();
+        ytMaybeFreshSkip();
         if(youtubeActive) applyYtCaptions();
         if(youtubeActive && !ytAudible) unmuteYouTube(false);
         return;
@@ -1491,12 +1628,12 @@ if(TV){
         if(info.videoData && info.videoData.video_id &&
            info.videoData.video_id !== ytVideoId){
           ytVideoId = info.videoData.video_id;
-          ytNoteRecent(ytVideoId);
-          djCheckDedupe();
+          if(ytFreshPending) ytMaybeFreshSkip();
+          else { ytNoteRecent(ytVideoId); djCheckDedupe(); }
         }
-        if(info.playerState === 0 && djReadyToFade() &&
+        if(info.playerState === 0 && djReadyToFade(true) &&
            (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3))
-          djStartFade(800);
+          djStartFade(800, true);
         if(info.playerState === 1) djMaybePreload();
         if(typeof info.currentTime === "number" &&
            Math.abs(info.currentTime - ytLastTime) > 0.5){
@@ -1506,6 +1643,7 @@ if(TV){
         }
         if(info.playerState === 1){
           ytWasPlaying = true;
+          ytMaybeFreshSkip();
           if(ytShuffle && !ytShuffleSent) applyYtShuffle();
           applyYtCaptions();
         }
@@ -1595,7 +1733,17 @@ if(TV){
           ytSrc += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
         if(ytSrc.indexOf("origin=") < 0)
           ytSrc += "&origin=" + encodeURIComponent(location.origin);
+        var ytWillReload = ytFrame.src !== ytSrc;
         ytCurrentSrc = ytSrc; ytVideoId = "";
+        ytRefreshRecent();
+        ytFreshPending = ytWillReload &&
+          ytSrc.indexOf("list=") >= 0 && (ytShuffle || ytDj);
+        ytFreshSkips = 0; ytFreshFromId = "";
+        ytFreshLastSkipAt = 0;
+        if(ytFreshTimer) clearTimeout(ytFreshTimer);
+        ytFreshTimer = ytFreshPending ? setTimeout(function(){
+          ytFreshTimer = null; ytFreshSettle();
+        }, 20000) : null;
         updateDjBadge();
         ytDuration = 0; ytCurrentTime = 0;
         djReset();
@@ -1714,7 +1862,7 @@ if(TV){
         ytLastProgressAt = Date.now();
         if(ytPlayerState === 0 &&
            (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
-          if(!djStartFade(800)) ytCommand("nextVideo");
+          if(!djStartFade(800, true)) ytCommand("nextVideo");
           return;
         }
         if(ytStallStage === 1){
@@ -1835,7 +1983,7 @@ if(TV){
               String(cmdObj.n)); }catch(e){}
           }
           if(cmdObj.cmd === "next"){
-            if(djStartFade(1500)){
+            if(djQueueNext()){
               showRemoteStatus("リモコン受信: 次の動画へ");
             } else if(youtubeActive && ytFrame){
               if(!ytReady) ytSend({event:"listening",
@@ -2053,7 +2201,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.20.6 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.20.7 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
