@@ -352,15 +352,19 @@
   #tickerLabel { flex:none; font-size:26px; font-weight:700;
     color:#10151e; background:#ffd65c; border-radius:999px;
     padding:4px 20px; line-height:1.2; }
+  /* No mask-image here (2026-12-31 report: bottom news
+     stutters): a mask over the moving track forced an
+     offscreen repaint of it every frame. The rounded
+     container clips the edges instead. */
   #tickerView { flex:1; min-width:0; overflow:hidden;
-    -webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);
-            mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent); }
+    contain:layout paint; }
   #tickerTrack { display:inline-flex; align-items:center; gap:64px;
     white-space:nowrap; will-change:transform;
+    backface-visibility:hidden;
     animation:tickerScroll 120s linear infinite; }
   @keyframes tickerScroll {
-    from { transform:translateX(0); }
-    to   { transform:translateX(-50%); } }
+    from { transform:translate3d(0,0,0); }
+    to   { transform:translate3d(calc(var(--tickerHalf,0px) * -1),0,0); } }
   .tickerItem { display:inline-flex; align-items:center; gap:14px;
     font-size:32px; color:#eef3fa; }
   .tickerItem .tcat { flex:none; font-size:22px; font-weight:700;
@@ -681,7 +685,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.23.6</div>
+  <div id="patchMark">Version 1.23.7</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -696,7 +700,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231i";
+var PAGE_VERSION = "20261231j";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1250,16 +1254,133 @@ if(TV){
        loadModule/unloadModule("captions") is the IFrame API
        caption toggle; ON also pins the Japanese track. */
     var ytCaptions = false, ytCaptionsSent = false,
-        ytCaptionsTimers = [], djCaptionsTimers = [];
-    function pinJapaneseCaptions(cmd, timers){
+        ytCaptionsTimers = [], djCaptionsTimers = [],
+        captionChoiceCache = {}, captionChoiceLoading = {};
+    /* Japanese captions, fixed (2026-12-31 report: captions
+       came up in English again). Pinning languageCode "ja"
+       alone does nothing on a video with no Japanese track:
+       the English track simply stays. So: look up the
+       video's real caption tracks (same Invidious route as
+       the comment flow), pick the Japanese track when there
+       is one, otherwise pick another track (English first)
+       WITH translationLanguage ja, i.e. YouTube's
+       auto-translate into Japanese. Until the list arrives
+       (or if it never does), a fallback sequence sends
+       auto-translate requests for common track languages
+       and finishes with the Japanese track, so whichever
+       exists ends up showing Japanese. */
+    function captionTrackChoice(vid, done){
+      if(!vid){ done(null); return; }
+      if(Object.prototype.hasOwnProperty.call(
+           captionChoiceCache, vid)){
+        done(captionChoiceCache[vid]); return;
+      }
+      if(captionChoiceLoading[vid]){
+        captionChoiceLoading[vid].push(done); return;
+      }
+      captionChoiceLoading[vid] = [done];
+      var apis = [
+        "https://yt.chocolatemoo53.com/api/v1/captions/" + vid,
+        "https://inv.nadeko.net/api/v1/captions/" + vid];
+      var urls = apis.map(function(api){
+        return "https://corsproxy.site/?" +
+          encodeURIComponent(api);
+      });
+      urls.push("https://api.allorigins.win/raw?url=" +
+        encodeURIComponent(apis[0]));
+      urls.push(apis[0]);
+      var settled = false, failures = 0;
+      function finish(choice){
+        if(settled) return;
+        settled = true;
+        if(choice) captionChoiceCache[vid] = choice;
+        var cbs = captionChoiceLoading[vid] || [];
+        delete captionChoiceLoading[vid];
+        cbs.forEach(function(cb){ cb(choice); });
+      }
+      urls.forEach(function(url){
+        var ctrl = null, timer = null,
+            opts = {cache:"no-store", credentials:"omit"};
+        if(window.AbortController){
+          ctrl = new AbortController();
+          opts.signal = ctrl.signal;
+          timer = setTimeout(function(){ ctrl.abort(); }, 5000);
+        }
+        fetch(url, opts)
+          .then(function(r){
+            if(timer) clearTimeout(timer);
+            if(!r.ok) throw new Error(r.status);
+            return r.json();
+          })
+          .then(function(j){
+            if(settled) return;
+            var list = (j && (j.captions || j.captionTracks)) ||
+              (Array.isArray(j) ? j : null);
+            if(!list || !list.length) throw new Error("empty");
+            var codes = list.map(function(t){
+              return t && (t.languageCode || t.language_code ||
+                t.lang || "");
+            }).filter(Boolean);
+            if(!codes.length) throw new Error("nocodes");
+            var ja = codes.filter(function(c){
+              return /^ja($|-)/.test(c); })[0];
+            if(ja){ finish({languageCode:ja}); return; }
+            var en = codes.filter(function(c){
+              return /^en($|-)/.test(c); })[0];
+            finish({languageCode: en || codes[0],
+              translationLanguage:{languageCode:"ja",
+                languageName:"Japanese"}});
+          })
+          .catch(function(){
+            if(timer) clearTimeout(timer);
+            if(++failures >= urls.length) finish(null);
+          });
+      });
+    }
+    function pinJapaneseCaptions(cmd, timers, vid, isCurrent){
       timers.forEach(clearTimeout); timers.length = 0;
       cmd("loadModule", ["captions"]);
-      [0, 700, 1800, 4000, 8000].forEach(function(ms){
+      var choice = (vid && Object.prototype.hasOwnProperty.call(
+        captionChoiceCache, vid)) ? captionChoiceCache[vid] : null;
+      function sendChoice(){
+        if(!ytCaptions) return;
+        if(isCurrent && !isCurrent()) return;
+        if(choice){
+          cmd("setOption", ["captions", "track", choice]);
+          return;
+        }
+        /* Fallback sequence (see above): auto-translate from
+           common track languages, Japanese track last so a
+           real Japanese track wins when it exists. */
+        ["ko","zh-Hans","zh-Hant","th","vi","es","fr","de",
+         "ru","en"].forEach(function(code, i){
+          timers.push(setTimeout(function(){
+            if(!ytCaptions) return;
+            if(isCurrent && !isCurrent()) return;
+            cmd("setOption", ["captions", "track",
+              {languageCode:code,
+               translationLanguage:{languageCode:"ja",
+                 languageName:"Japanese"}}]);
+          }, i * 60));
+        });
         timers.push(setTimeout(function(){
-          if(ytCaptions) cmd("setOption",
+          if(!ytCaptions) return;
+          if(isCurrent && !isCurrent()) return;
+          cmd("setOption",
             ["captions", "track", {languageCode:"ja"}]);
-        }, ms));
+        }, 660));
+      }
+      [0, 1200, 3500, 8000].forEach(function(ms){
+        timers.push(setTimeout(sendChoice, ms));
       });
+      if(vid && !choice){
+        captionTrackChoice(vid, function(found){
+          if(!found) return;
+          choice = found;
+          sendChoice();
+          timers.push(setTimeout(sendChoice, 1000));
+        });
+      }
     }
     try{ ytCaptions =
       localStorage.getItem("kaoruYtCaptions") === "1"; }catch(e){}
@@ -1274,7 +1395,8 @@ if(TV){
       if(!ytReady)
         ytSend({event:"listening", id:"ytFrame", channel:"widget"});
       if(ytCaptions){
-        pinJapaneseCaptions(ytCommand, ytCaptionsTimers);
+        pinJapaneseCaptions(ytCommand, ytCaptionsTimers,
+          ytVideoId, function(){ return true; });
       } else {
         ytCaptionsTimers.forEach(clearTimeout);
         ytCaptionsTimers = [];
@@ -1742,7 +1864,8 @@ if(TV){
       if(!djFrame || !djReady) return;
       djCommand("setShuffle", [ytShuffle]);
       if(ytCaptions){
-        pinJapaneseCaptions(djCommand, djCaptionsTimers);
+        pinJapaneseCaptions(djCommand, djCaptionsTimers,
+          djVideoId, function(){ return true; });
       } else {
         djCaptionsTimers.forEach(clearTimeout);
         djCaptionsTimers = [];
@@ -2820,7 +2943,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.23.6 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.23.7 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -14487,7 +14610,7 @@ function renderNews(byCat){
   noteUpdate("news", cards.map(function(c){ return c.cat+c.title; }).join("\n"));
 }
 
-/* News ticker (TV bottom band, 1.21.0): up to 4 headlines per
+/* News ticker (TV bottom band, 1.21.0): up to 2 headlines per
    category in GRID_ORDER, deduped, weather-forecast headlines
    skipped like the cards. Rebuild only when the headline set
    actually changes, so progressive per-category renders and
@@ -14500,7 +14623,7 @@ function renderTicker(byCat){
   GRID_ORDER.forEach(function(cat){
     var taken = 0;
     (byCat[cat]||[]).forEach(function(raw){
-      if(taken >= 4) return;
+      if(taken >= 2) return;
       var it = typeof raw === "string" ? {title:raw} : raw;
       if(!it || !it.title || isWeatherForecast(it.title)) return;
       var key = it.title.replace(/[\s\u3000]/g,"").slice(0,24);
@@ -14524,12 +14647,19 @@ function renderTicker(byCat){
       (i.source ? '<span class="tsrc">'+esc(i.source)+'</span>' : "")+
       '</span>';
   }).join("");
-  /* list twice + translateX(-50%) = seamless loop; the trailing
-     gap comes from the flex gap between the two halves */
+  /* List twice + translate by exactly one half (px, via a
+     CSS variable) = seamless loop; the trailing gap comes
+     from the flex gap between the two halves. 2 headlines
+     per category (was 4): the doubled track was a huge
+     raster layer to composite over the video every frame,
+     which stuttered (2026-12-31 report). */
   track.innerHTML = html + html;
   track.style.animation = "none";
   void track.offsetWidth; /* restart from the beginning */
-  var half = track.scrollWidth / 2;
+  /* +64: one half plus its trailing flex gap, otherwise
+     the loop restart jumps by half a gap. */
+  var half = (track.scrollWidth + 64) / 2;
+  track.style.setProperty("--tickerHalf", half + "px");
   var secs = Math.max(30, Math.round(half / 130)); /* ~130px/s */
   track.style.animation = "tickerScroll " + secs + "s linear infinite";
 }
