@@ -675,7 +675,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.23.1</div>
+  <div id="patchMark">Version 1.23.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -690,7 +690,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231d";
+var PAGE_VERSION = "20261231e";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1288,14 +1288,23 @@ if(TV){
        200 JSON). Japanese comments only (2026-12-31 report:
        chat was English): kana/kanji-bearing comments are
        kept, others dropped; if none, flow nothing and say
-       so instead of faking. State persists. */
+       so instead of faking. State persists.
+       2026-12-31 report (slow to start, only the top lanes
+       flowed so unreadable, long ones): sources are raced in
+       parallel with a timeout instead of tried one by one,
+       the DJ preload's comments are prefetched and cached so
+       a fade starts flowing at once (djFinishFade also never
+       triggered a fetch before), lanes rotate over the whole
+       height instead of filling from the top, speed is a
+       constant readable px/s, and long comments are cut with
+       an "ikaryaku" tail. */
     var ytComments = false;
     try{ ytComments =
       localStorage.getItem("kaoruYtComments") === "1"; }catch(e){}
     var nicoLayerEl = yt.querySelector("#nicoLayer");
     var nicoBadgeEl = yt.querySelector("#nicoBadge");
     var nicoQueue = [], nicoTimer = null, nicoForId = "",
-        nicoFetching = "", nicoLaneAt = [];
+        nicoLaneAt = [], nicoCache = {}, nicoLoading = {};
     function updateNicoBadge(){
       if(nicoBadgeEl)
         nicoBadgeEl.style.display =
@@ -1310,9 +1319,12 @@ if(TV){
     function nicoClean(t){
       var d = document.createElement("div");
       d.innerHTML = String(t || "");
-      return (d.textContent || "")
+      var t = (d.textContent || "")
         .replace(/https?:\/\/\S+/g, "")
-        .replace(/\s+/g, " ").trim().slice(0, 80);
+        .replace(/\s+/g, " ").trim();
+      /* Long comments flew past unreadable: cut them. */
+      if(t.length > 28) t = t.slice(0, 28) + "\u2026\u4ee5\u4e0b\u7565";
+      return t;
     }
     function nicoIsJapanese(t){
       return /[぀-ヿ㐀-鿿]/.test(t);
@@ -1321,14 +1333,17 @@ if(TV){
       if(!ytComments || !youtubeActive || !nicoLayerEl ||
          !nicoQueue.length) return;
       if(nicoLayerEl.childElementCount >= 24) return;
-      var now = Date.now(), lanes = 10, lane = -1;
+      /* Pick the longest-idle free lane so comments spread
+         over the whole height. Filling from lane 0 down meant
+         only the top two or three lanes ever flowed. */
+      var now = Date.now(), lanes = 10, lane = -1, oldest = Infinity;
       for(var i = 0; i < lanes; i++){
-        if(!nicoLaneAt[i] || now - nicoLaneAt[i] > 2600){
-          lane = i; break;
+        var freeAt = nicoLaneAt[i] || 0;
+        if(now >= freeAt && freeAt < oldest){
+          oldest = freeAt; lane = i;
         }
       }
       if(lane < 0) return;
-      nicoLaneAt[lane] = now;
       var text = nicoQueue.shift();
       nicoQueue.push(text);
       var el = document.createElement("div");
@@ -1337,7 +1352,13 @@ if(TV){
       el.style.top = (4 + lane * 9.2) + "%";
       nicoLayerEl.appendChild(el);
       var dist = nicoLayerEl.clientWidth + el.offsetWidth + 40;
-      var dur = 6500 + Math.min(3500, text.length * 90);
+      /* Constant readable speed whatever the length (long
+         comments used to cross much faster). The lane frees
+         once this comment has fully entered, so the next one
+         in the same lane cannot catch up and overlap. */
+      var speed = 190;
+      var dur = dist / speed * 1000;
+      nicoLaneAt[lane] = now + (el.offsetWidth + 80) / speed * 1000;
       var anim = el.animate(
         [{transform:"translateX(0)"},
          {transform:"translateX(-" + dist + "px)"}],
@@ -1353,13 +1374,18 @@ if(TV){
       }
       nicoForId = vid;
       if(nicoTimer) clearInterval(nicoTimer);
-      nicoSpawn();
-      nicoTimer = setInterval(nicoSpawn, 900);
+      /* Start with a few at once (staggered) instead of one
+         comment, then a 0.9s wait for the next. */
+      for(var k = 0; k < 4; k++)
+        setTimeout(nicoSpawn, k * 400);
+      nicoTimer = setInterval(nicoSpawn, 800);
     }
-    function nicoFetch(vid){
-      if(!ytComments || !youtubeActive || !vid) return;
-      if(nicoForId === vid || nicoFetching === vid) return;
-      nicoFetching = vid;
+    function nicoLoad(vid, done){
+      if(Object.prototype.hasOwnProperty.call(nicoCache, vid)){
+        done(nicoCache[vid]); return;
+      }
+      if(nicoLoading[vid]){ nicoLoading[vid].push(done); return; }
+      nicoLoading[vid] = [done];
       var apis = [
         "https://yt.chocolatemoo53.com/api/v1/comments/" + vid +
           "?sort_by=top",
@@ -1372,22 +1398,37 @@ if(TV){
       });
       urls.push("https://api.allorigins.win/raw?url=" +
         encodeURIComponent(apis[0]));
+      urls.push("https://api.codetabs.com/v1/proxy?quest=" +
+        encodeURIComponent(apis[0]));
       urls.push(apis[0]);
-      var tryUrl = function(k){
-        if(k >= urls.length){
-          nicoFetching = "";
-          if(ytComments && ytVideoId === vid)
-            showRemoteStatus("コメント流し: 取得できませんでした");
-          return;
+      /* Race every source at once with a timeout: trying them
+         one by one meant a slow first source delayed the flow
+         by its whole hang time. First good answer wins. */
+      var settled = false, failures = 0;
+      function finish(list){
+        if(settled) return;
+        settled = true;
+        if(list) nicoCache[vid] = list;
+        var cbs = nicoLoading[vid] || [];
+        delete nicoLoading[vid];
+        cbs.forEach(function(cb){ cb(list); });
+      }
+      urls.forEach(function(url){
+        var ctrl = null, timer = null, opts =
+          {cache:"no-store", credentials:"omit"};
+        if(window.AbortController){
+          ctrl = new AbortController();
+          opts.signal = ctrl.signal;
+          timer = setTimeout(function(){ ctrl.abort(); }, 5000);
         }
-        fetch(urls[k], {cache:"no-store", credentials:"omit"})
+        fetch(url, opts)
           .then(function(r){
+            if(timer) clearTimeout(timer);
             if(!r.ok) throw new Error(r.status);
             return r.json();
           })
           .then(function(j){
-            nicoFetching = "";
-            if(!ytComments || ytVideoId !== vid) return;
+            if(settled) return;
             var seen = {}, jp = [];
             ((j && j.comments) || []).forEach(function(c){
               var t = nicoClean(c && c.content);
@@ -1395,17 +1436,39 @@ if(TV){
               seen[t] = 1;
               if(nicoIsJapanese(t)) jp.push(t);
             });
-            if(jp.length){
-              nicoStart(jp.slice(0, 60), vid);
-            } else {
-              nicoForId = vid;
-              showRemoteStatus(
-                "コメント流し: 日本語コメントがありません");
-            }
+            finish(jp.slice(0, 60));
           })
-          .catch(function(){ tryUrl(k + 1); });
-      };
-      tryUrl(0);
+          .catch(function(){
+            if(timer) clearTimeout(timer);
+            if(++failures >= urls.length) finish(null);
+          });
+      });
+    }
+    function nicoFetch(vid){
+      if(!ytComments || !youtubeActive || !vid) return;
+      if(nicoForId === vid) return;
+      nicoLoad(vid, function(list){
+        if(!ytComments || !youtubeActive || ytVideoId !== vid)
+          return;
+        if(list && list.length){
+          nicoStart(list, vid);
+        } else if(list){
+          nicoForId = vid;
+          showRemoteStatus(
+            "\u30b3\u30e1\u30f3\u30c8\u6d41\u3057: " +
+            "\u65e5\u672c\u8a9e\u30b3\u30e1\u30f3\u30c8\u304c\u3042\u308a\u307e\u305b\u3093");
+        } else {
+          showRemoteStatus(
+            "\u30b3\u30e1\u30f3\u30c8\u6d41\u3057: " +
+            "\u53d6\u5f97\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f");
+        }
+      });
+    }
+    /* Prefetch the DJ preload's comments while the current
+       song plays, so the fade-in song flows immediately. */
+    function nicoPrefetch(vid){
+      if(!ytComments || !vid || vid === ytVideoId) return;
+      nicoLoad(vid, function(){});
     }
     function nicoOnVideo(){
       if(!ytComments) return;
@@ -1706,6 +1769,11 @@ if(TV){
       incFrame.style.visibility = "visible";
       ytReady = true; ytWasPlaying = true; ytShuffleSent = true;
       ytVideoId = djVideoId; ytNoteRecent(ytVideoId);
+      /* The incoming frame's infoDelivery repeats this same id,
+         so without this the new song never fetched comments
+         (old song's kept flowing / long delay). Cache from the
+         preload prefetch makes it start at once. */
+      nicoOnVideo();
       ytDuration = 0; ytCurrentTime = 0;
       ytLastTime = -1; ytLastProgressAt = Date.now();
       ytPlayerState = 1; ytStallStage = 0;
@@ -1833,6 +1901,9 @@ if(TV){
             djBadVideoId = "";
           djPrimed = false; djPrimeAt = 0;
           if(ytCaptions) djApplySettings();
+          if(djVideoId !== ytVideoId &&
+             ytRecent.indexOf(djVideoId) < 0)
+            nicoPrefetch(djVideoId);
         }
         if(typeof info.currentTime === "number"){
           if(info.currentTime > djCurrentTime + 0.25)
@@ -1857,8 +1928,10 @@ if(TV){
              (djPrimeAt && Date.now() - djPrimeAt > 5000))
             djCommand("pauseVideo");
         }
-        if(djClean && djPrimed && info.playerState === 2)
+        if(djClean && djPrimed && info.playerState === 2){
           djRecoverCount = 0;
+          nicoPrefetch(djVideoId);
+        }
         djCheckDedupe();
       }
     }
@@ -2431,7 +2504,10 @@ if(TV){
               ytComments ? "1" : "0"); }catch(e){}
             if(ytComments){
               updateNicoBadge();
-              if(youtubeActive && ytVideoId) nicoFetch(ytVideoId);
+              if(youtubeActive && ytVideoId){
+                nicoFetch(ytVideoId);
+                if(djVideoId) nicoPrefetch(djVideoId);
+              }
               else if(!youtubeActive)
                 showRemoteStatus(
                   "リモコン受信: コメント流し ON（YouTube再生中のみ）");
@@ -2603,7 +2679,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.23.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.23.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
