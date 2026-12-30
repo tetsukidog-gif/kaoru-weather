@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.19.1</div>
+  <div id="patchMark">Version 1.20.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230x";
+var PAGE_VERSION = "20261230y";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1126,6 +1126,7 @@ if(TV){
         ytSend({event:"listening", id:"ytFrame", channel:"widget"});
       ytCommand("setShuffle", [ytShuffle]);
       ytShuffleSent = true;
+      djApplySettings();
     }
     /* Remote captions on/off (2026-12-30, Tetsuki "jimaku
        deteru on/off dekiru you ni"): Space remote sends
@@ -1149,11 +1150,195 @@ if(TV){
       } else {
         ytCommand("unloadModule", ["captions"]);
       }
+      djApplySettings();
     }
     function ytIsPlaylist(){
       var src = (CHANNELS[idx] && CHANNELS[idx].src) || "";
       return src.indexOf("list=") >= 0;
     }
+    /* DJ crossfade (2026-12-30, Tetsuki "kyoku ga kirenai DJ
+       saisei"): Space remote sends
+       {"t":"cmd","cmd":"dj","on":bool,"n":ms}. Two stacked
+       YouTube iframes in the same box (aspect unchanged):
+       the back one preloads the same playlist muted+paused
+       (skipping once if it landed on the same video), and
+       ~5s before the front song ends it plays while volumes
+       ramp front->0 / back->target (ytVolume, so whisper
+       ducking is respected), then roles swap and the old
+       front reloads as the next preload. Next-video while
+       DJ is on crossfades immediately (~1.5s). Single video
+       / HLS / live: no next song, DJ does nothing. State
+       persists and re-applies on load. */
+    var ytDj = false;
+    try{ ytDj = localStorage.getItem("kaoruYtDj") === "1"; }catch(e){}
+    var djFrame = null, djReady = false, djVideoId = "",
+        djState = -1, djWantPause = false, djFading = false,
+        djFadeTimer = null, djSrc = "", djDedupedFor = "",
+        ytCurrentSrc = "", ytVideoId = "", ytDuration = 0,
+        ytCurrentTime = 0;
+    function djSend(obj){
+      if(!djFrame || !djFrame.contentWindow) return;
+      try{ djFrame.contentWindow.postMessage(JSON.stringify(obj),
+        "https://www.youtube.com"); }catch(e){}
+    }
+    function djCommand(func, args){
+      djSend({event:"command", func:func, args:args || []});
+    }
+    function djApplySettings(){
+      if(!djFrame || !djReady) return;
+      djCommand("setShuffle", [ytShuffle]);
+      if(ytCaptions){
+        djCommand("loadModule", ["captions"]);
+        djCommand("setOption",
+          ["captions", "track", {languageCode:"ja"}]);
+      } else {
+        djCommand("unloadModule", ["captions"]);
+      }
+    }
+    function djEnsureFrame(){
+      if(djFrame) return;
+      djFrame = document.createElement("iframe");
+      djFrame.id = "ytFrameDj";
+      djFrame.title = "DJ preload";
+      djFrame.setAttribute("allow",
+        "autoplay; encrypted-media; picture-in-picture");
+      djFrame.setAttribute("referrerpolicy",
+        "strict-origin-when-cross-origin");
+      djFrame.style.position = "absolute";
+      djFrame.style.left = "0"; djFrame.style.top = "0";
+      djFrame.style.zIndex = "0"; djFrame.style.opacity = "0";
+      djFrame.style.visibility = "hidden";
+      djFrame.addEventListener("load", function(){
+        djReady = false;
+        djSend({event:"listening", id:"ytFrameDj",
+                channel:"widget"});
+      });
+      yt.insertBefore(djFrame, statusEl);
+    }
+    function djReset(){
+      if(djFadeTimer){ clearInterval(djFadeTimer); djFadeTimer = null; }
+      djFading = false; djReady = false; djVideoId = "";
+      djState = -1; djWantPause = false; djSrc = "";
+      djDedupedFor = "";
+      if(djFrame){
+        djCommand("pauseVideo"); djCommand("mute");
+        djFrame.removeAttribute("src");
+        djFrame.style.opacity = "0";
+        djFrame.style.visibility = "hidden";
+        djFrame.style.zIndex = "0";
+      }
+      if(ytFrame){
+        ytFrame.style.opacity = "1";
+        ytFrame.style.visibility = "visible";
+        ytFrame.style.zIndex = "0";
+      }
+    }
+    function djCheckDedupe(){
+      if(!djFrame || !djReady || djFading) return;
+      if(djVideoId && ytVideoId && djVideoId === ytVideoId &&
+         djDedupedFor !== ytVideoId){
+        djDedupedFor = ytVideoId;
+        djWantPause = true;
+        djCommand("nextVideo");
+      }
+    }
+    function djMaybePreload(){
+      if(!ytDj || !youtubeActive || djFading ||
+         !ytIsPlaylist() || !ytCurrentSrc) return;
+      djEnsureFrame();
+      if(djSrc === ytCurrentSrc){ djCheckDedupe(); return; }
+      djSrc = ytCurrentSrc; djReady = false; djVideoId = "";
+      djState = -1; djWantPause = true; djDedupedFor = "";
+      djFrame.style.opacity = "0";
+      djFrame.style.visibility = "hidden";
+      djFrame.src = ytCurrentSrc;
+    }
+    function djReadyToFade(){
+      return !!(ytDj && youtubeActive && ytIsPlaylist() &&
+        djFrame && djReady && djVideoId && ytVideoId &&
+        djVideoId !== ytVideoId && !djFading);
+    }
+    function djFinishFade(oldFrame, incFrame){
+      djFading = false;
+      ytFrame = incFrame; djFrame = oldFrame;
+      incFrame.id = "ytFrame"; oldFrame.id = "ytFrameDj";
+      incFrame.style.zIndex = "0"; incFrame.style.opacity = "1";
+      incFrame.style.visibility = "visible";
+      ytReady = true; ytWasPlaying = true; ytShuffleSent = true;
+      ytVideoId = djVideoId; ytDuration = 0; ytCurrentTime = 0;
+      ytLastTime = -1; ytLastProgressAt = Date.now();
+      ytPlayerState = 1; ytStallStage = 0;
+      /* Old front becomes the next preload: reload the same
+         playlist fresh, muted+paused via djHandle. */
+      djReady = false; djVideoId = ""; djState = -1;
+      djWantPause = true; djDedupedFor = "";
+      oldFrame.style.opacity = "0";
+      oldFrame.style.visibility = "hidden";
+      oldFrame.style.zIndex = "0";
+      djCommand("pauseVideo"); djCommand("mute");
+      djSrc = ytCurrentSrc;
+      oldFrame.src = ytCurrentSrc;
+      if(!ytAudible) scheduleYtUnmute();
+    }
+    function djStartFade(ms){
+      if(!djReadyToFade()) return false;
+      djFading = true; djWantPause = false;
+      var oldFrame = ytFrame, incFrame = djFrame;
+      incFrame.style.visibility = "visible";
+      incFrame.style.zIndex = "1"; incFrame.style.opacity = "0";
+      djSend({event:"listening", id:"ytFrameDj", channel:"widget"});
+      djCommand("setVolume", [0]);
+      /* Only unmute the incoming song if the front is already
+         audible; otherwise autoplay policy could pause it and
+         the normal unmute retry path handles sound after. */
+      if(ytAudible) djCommand("unMute"); else djCommand("mute");
+      djCommand("seekTo", [0, true]);
+      djCommand("playVideo");
+      var t0 = Date.now();
+      if(djFadeTimer) clearInterval(djFadeTimer);
+      djFadeTimer = setInterval(function(){
+        var p = Math.min(1, (Date.now() - t0) / ms);
+        var target = ytVolume();
+        ytCommand("setVolume", [Math.round(target * (1 - p))]);
+        djCommand("setVolume", [Math.round(target * p)]);
+        incFrame.style.opacity = String(p);
+        if(p >= 1){
+          clearInterval(djFadeTimer); djFadeTimer = null;
+          djFinishFade(oldFrame, incFrame);
+        }
+      }, 100);
+      return true;
+    }
+    function djHandle(d){
+      if(d.event === "onReady"){
+        djReady = true;
+        djSend({event:"listening", id:"ytFrameDj",
+                channel:"widget"});
+        djCommand("mute");
+        djApplySettings();
+        if(djWantPause) djCommand("pauseVideo");
+        djCheckDedupe();
+        return;
+      }
+      if(d.event === "infoDelivery" && d.info){
+        var info = d.info;
+        if(typeof info.playerState === "number")
+          djState = info.playerState;
+        if(info.videoData && info.videoData.video_id)
+          djVideoId = info.videoData.video_id;
+        if(djWantPause && !djFading && info.playerState === 1)
+          djCommand("pauseVideo");
+        djCheckDedupe();
+      }
+    }
+    setInterval(function(){
+      if(!djReadyToFade()) return;
+      if(ytDuration > 20 && ytCurrentTime > 0){
+        var rem = ytDuration - ytCurrentTime;
+        if(rem <= 5.5 && rem > 0)
+          djStartFade(Math.max(800, Math.min(5000, rem * 1000)));
+      }
+    }, 500);
     function setYtAudible(on){
       ytAudible = !!on;
       try{ window.__kaoruYtAudible = ytAudible && youtubeActive; }catch(e){}
@@ -1194,6 +1379,9 @@ if(TV){
       var d = e.data;
       if(typeof d === "string"){ try{ d = JSON.parse(d); }catch(err){ return; } }
       if(!d || typeof d !== "object") return;
+      if(djFrame && e.source === djFrame.contentWindow){
+        djHandle(d); return;
+      }
       if(d.event === "onReady"){
         ytReady = true;
         if(youtubeActive && ytShuffle) applyYtShuffle();
@@ -1205,6 +1393,18 @@ if(TV){
         var info = d.info;
         if(typeof info.playerState === "number")
           ytPlayerState = info.playerState;
+        if(typeof info.duration === "number" && info.duration > 0)
+          ytDuration = info.duration;
+        if(typeof info.currentTime === "number")
+          ytCurrentTime = info.currentTime;
+        if(info.videoData && info.videoData.video_id &&
+           info.videoData.video_id !== ytVideoId){
+          ytVideoId = info.videoData.video_id;
+          djCheckDedupe();
+        }
+        if(info.playerState === 0 && djReadyToFade())
+          djStartFade(800);
+        if(info.playerState === 1) djMaybePreload();
         if(typeof info.currentTime === "number" &&
            Math.abs(info.currentTime - ytLastTime) > 0.5){
           ytLastTime = info.currentTime;
@@ -1291,6 +1491,10 @@ if(TV){
           yt.insertBefore(ytFrame, statusEl);
         }
         ytFrame.style.display = "block";
+        ytFrame.style.position = "absolute";
+        ytFrame.style.left = "0"; ytFrame.style.top = "0";
+        ytFrame.style.zIndex = "0"; ytFrame.style.opacity = "1";
+        ytFrame.style.visibility = "visible";
         /* origin= is required for the IFrame API commands
            (unMute/setVolume) to be accepted. */
         var ytSrc = ch.src;
@@ -1298,6 +1502,9 @@ if(TV){
           ytSrc += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
         if(ytSrc.indexOf("origin=") < 0)
           ytSrc += "&origin=" + encodeURIComponent(location.origin);
+        ytCurrentSrc = ytSrc; ytVideoId = "";
+        ytDuration = 0; ytCurrentTime = 0;
+        djReset();
         ytReady = false; ytWasPlaying = false;
         ytBlocked = false; ytAttempts = 0; ytShuffleSent = false;
         ytLastProgressAt = Date.now(); ytLastTime = -1;
@@ -1305,6 +1512,7 @@ if(TV){
         setYtAudible(false);
         if(ytFrame.src !== ytSrc) ytFrame.src = ytSrc;
         scheduleYtUnmute();
+        ytTimers.push(setTimeout(djMaybePreload, 2500));
         [1500, 4000, 8000].forEach(function(ms){
           ytTimers.push(setTimeout(function(){
             if(!youtubeActive) return;
@@ -1317,6 +1525,7 @@ if(TV){
         return;
       }
       youtubeActive = false;
+      djReset();
       setYtAudible(false);
       ytTimers.forEach(clearTimeout); ytTimers = [];
       if(ytFrame){ ytFrame.removeAttribute("src"); ytFrame.style.display = "none"; }
@@ -1407,7 +1616,10 @@ if(TV){
         if(Date.now() - ytLastProgressAt < 25000) return;
         ytStallStage++;
         ytLastProgressAt = Date.now();
-        if(ytPlayerState === 0){ ytCommand("nextVideo"); return; }
+        if(ytPlayerState === 0){
+          if(!djStartFade(800)) ytCommand("nextVideo");
+          return;
+        }
         if(ytStallStage === 1){
           if(!ytAudible) ytCommand("mute");
           ytCommand("playVideo");
@@ -1496,7 +1708,9 @@ if(TV){
           if(quiet) return;
           if(msgTime && Date.now()/1000 - msgTime > 90) return;
           if(cmdObj.cmd === "next"){
-            if(youtubeActive && ytFrame){
+            if(djStartFade(1500)){
+              showRemoteStatus("リモコン受信: 次の動画へ");
+            } else if(youtubeActive && ytFrame){
               if(!ytReady) ytSend({event:"listening",
                 id:"ytFrame", channel:"widget"});
               ytCommand("nextVideo");
@@ -1519,7 +1733,8 @@ if(TV){
                  (playlists only -- a single video has no next). */
               if(ytShuffle && ytIsPlaylist())
                 setTimeout(function(){
-                  if(youtubeActive) ytCommand("nextVideo");
+                  if(youtubeActive && !djStartFade(1500))
+                    ytCommand("nextVideo");
                 }, 600);
             }
             showRemoteStatus("リモコン受信: ランダム再生 " +
@@ -1534,6 +1749,22 @@ if(TV){
             if(youtubeActive && ytFrame) applyYtCaptions();
             showRemoteStatus("リモコン受信: 字幕 " +
               (ytCaptions ? "ON" : "OFF"));
+            return;
+          }
+          if(cmdObj.cmd === "dj" &&
+             typeof cmdObj.on === "boolean"){
+            ytDj = cmdObj.on;
+            try{ localStorage.setItem("kaoruYtDj",
+              ytDj ? "1" : "0"); }catch(e){}
+            if(ytDj){
+              djMaybePreload();
+            } else {
+              djReset();
+              if(youtubeActive && ytFrame)
+                ytCommand("setVolume", [ytVolume()]);
+            }
+            showRemoteStatus("リモコン受信: DJ再生 " +
+              (ytDj ? "ON" : "OFF"));
             return;
           }
           return; /* unknown command: ignore */
@@ -1694,7 +1925,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.19.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.20.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
