@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.26.0</div>
+  <div id="patchMark">Version 1.27.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231o";
+var PAGE_VERSION = "20261231p";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1259,8 +1259,9 @@ if(TV){
          shuffle forced on so the skip picks randomly even in
          DJ-only mode; ytFreshSettle restores the real setting. */
       ytCommand("setShuffle",
-        [(typeof ytFreshPending !== "undefined" &&
-          ytFreshPending) ? true : ytShuffle]);
+        [ytQueueMode() ? false :
+          (typeof ytFreshPending !== "undefined" &&
+           ytFreshPending) ? true : ytShuffle]);
       ytShuffleSent = true;
       djApplySettings();
     }
@@ -1826,8 +1827,140 @@ if(TV){
       nicoFetch(ytVideoId);
     }
     function ytIsPlaylist(){
+      if(ytQueueMode()) return true;
       var src = (CHANNELS[idx] && CHANNELS[idx].src) || "";
       return src.indexOf("list=") >= 0;
+    }
+    /* No-repeat random queue (2026-12-31, Tetsuki: the
+       random list itself brings repeats back). The Space
+       remote now draws from a server-side shuffle bag and
+       sends {"t":"queue","ch":..,"list":..,"name":..,
+       "videos":[40 ids],"shuffle":true,"dj":true,"n":ms}
+       right after the plain playlist message (old TVs keep
+       playing shuffled). Here the queue is played in the
+       given order as single-video embeds: YouTube's own
+       setShuffle is never applied to it (that rebuilt the
+       random list -- the original bug), the fresh-load skip
+       and recent-history rejection sampling are bypassed,
+       and the DJ preload is exactly videos[index+1].
+       Queue + index persist, so a reload / version
+       self-update resumes mid-queue instead of restarting.
+       Near the end another bag cycle is appended with a
+       30-song cooldown per track, so playback
+       never falls back to YouTube shuffle. */
+    var ytQueue = null;
+    function ytQueueValidVideos(v){
+      if(!Array.isArray(v) || !v.length || v.length > 200)
+        return null;
+      var out = [], seen = {};
+      for(var i = 0; i < v.length; i++){
+        if(typeof v[i] !== "string" ||
+           !/^[A-Za-z0-9_-]{11}$/.test(v[i])) return null;
+        if(!seen[v[i]]){ seen[v[i]] = 1; out.push(v[i]); }
+      }
+      return out.length ? out : null;
+    }
+    try{
+      var qStored = JSON.parse(
+        localStorage.getItem("kaoruYtQueue") || "null");
+      if(qStored && ytQueueValidVideos(qStored.videos) &&
+         ytQueueValidVideos(qStored.all)){
+        qStored.index = Math.max(0, Math.min(
+          qStored.videos.length - 1, qStored.index | 0));
+        ytQueue = qStored;
+      }
+    }catch(e){}
+    function ytQueueMode(){
+      return !!(ytQueue && CHANNELS[idx] &&
+                CHANNELS[idx].queue);
+    }
+    function ytQueueSave(){
+      try{
+        if(ytQueue) localStorage.setItem("kaoruYtQueue",
+          JSON.stringify(ytQueue));
+        else localStorage.removeItem("kaoruYtQueue");
+      }catch(e){}
+    }
+    function ytQueueClear(){
+      if(!ytQueue) return;
+      ytQueue = null; ytQueueSave();
+    }
+    function ytQueueEmbed(id){
+      return "https://www.youtube.com/embed/" + id +
+        "?autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1";
+    }
+    function ytAddParams(src){
+      if(src.indexOf("cc_load_policy=") < 0)
+        src += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
+      if(src.indexOf("cc_lang_pref=") < 0)
+        src += "&cc_lang_pref=ja";
+      if(src.indexOf("hl=") < 0) src += "&hl=ja";
+      if(src.indexOf("origin=") < 0)
+        src += "&origin=" + encodeURIComponent(location.origin);
+      return src;
+    }
+    function ytQueueNextId(){
+      if(!ytQueue) return "";
+      return ytQueue.videos[ytQueue.index + 1] || "";
+    }
+    function ytQueueEnsureAhead(){
+      if(!ytQueue) return;
+      while(ytQueue.videos.length - ytQueue.index < 6){
+        /* Next cycle, shuffled with a cooldown: a song may
+           only re-enter once at least 30 other songs have
+           played since its last appearance, so repeats
+           cannot cluster at the cycle boundary either. */
+        var seg = ytQueue.videos.slice(-ytQueue.all.length);
+        var prevPos = {};
+        seg.forEach(function(id, i){ prevPos[id] = i; });
+        var pool = ytQueue.all.slice(), cycle = [];
+        while(pool.length){
+          var pos = cycle.length, eligible = [];
+          pool.forEach(function(id, i){
+            var pp = (id in prevPos) ? prevPos[id] : -10;
+            if(seg.length - pp + pos >= 31) eligible.push(i);
+          });
+          if(!eligible.length) eligible = pool.map(
+            function(_, i){ return i; });
+          var pick = eligible[Math.floor(
+            Math.random() * eligible.length)];
+          cycle.push(pool.splice(pick, 1)[0]);
+        }
+        if(!cycle.length) break;
+        ytQueue.videos = ytQueue.videos.concat(cycle);
+      }
+      /* Keep the persisted queue bounded. */
+      if(ytQueue.index > 120){
+        /* Keep 50 played entries: the cooldown calculation
+           above reads the last cycle from this tail. */
+        ytQueue.videos = ytQueue.videos.slice(ytQueue.index - 50);
+        ytQueue.index = 50;
+      }
+    }
+    function ytQueueChannel(){
+      return {id:"remote-custom", name:ytQueue.name,
+        type:"youtube", queue:true,
+        src:ytQueueEmbed(ytQueue.videos[ytQueue.index])};
+    }
+    /* Advance without DJ (DJ off, or fade impossible): load
+       the next queue video as the channel source. */
+    function ytQueueAdvance(){
+      if(!ytQueueMode()) return false;
+      ytQueue.index++;
+      ytQueueEnsureAhead(); ytQueueSave();
+      nicoClear();
+      var ci = idx;
+      CHANNELS[ci] = ytQueueChannel();
+      load(ci);
+      return true;
+    }
+    /* A queue preload that never plays (unavailable video):
+       drop it from the queue so the following song preloads
+       instead of the fade dying on the same bad pick. */
+    function ytQueueDropNext(){
+      if(!ytQueueMode() || !ytQueueNextId()) return;
+      ytQueue.videos.splice(ytQueue.index + 1, 1);
+      ytQueueEnsureAhead(); ytQueueSave();
     }
     /* DJ crossfade (2026-12-30, Tetsuki "kyoku ga kirenai DJ
        saisei"): Space remote sends
@@ -1953,7 +2086,7 @@ if(TV){
     }
     function djApplySettings(){
       if(!djFrame || !djReady) return;
-      djCommand("setShuffle", [ytShuffle]);
+      djCommand("setShuffle", [ytQueueMode() ? false : ytShuffle]);
       if(ytCaptions){
         pinJapaneseCaptions(djCommand, djCaptionsTimers,
           djVideoId, function(){ return true; });
@@ -1982,6 +2115,13 @@ if(TV){
          none (CSS) keeps it invisible but loading. */
       djFrame.style.visibility = "visible";
       djFrame.addEventListener("load", function(){
+        if(this !== djFrame){
+          ytReady = false;
+          ytSend({event:"listening", id:"ytFrame",
+                  channel:"widget"});
+          if(youtubeActive && !ytAudible) unmuteYouTube(false);
+          return;
+        }
         djReady = false;
         djSend({event:"listening", id:"ytFrameDj",
                 channel:"widget"});
@@ -2013,6 +2153,7 @@ if(TV){
       }
     }
     function djCheckDedupe(){
+      if(ytQueueMode()) return; /* preload is the exact next */
       if(!djFrame || !djReady || djFading || !djVideoId) return;
       var recent = djVideoId === ytVideoId ||
         ytRecent.indexOf(djVideoId) >= 0;
@@ -2031,9 +2172,15 @@ if(TV){
     function djMaybePreload(){
       if(!ytDj || !youtubeActive || djFading ||
          !ytIsPlaylist() || !ytCurrentSrc) return;
+      var wantSrc = ytCurrentSrc;
+      if(ytQueueMode()){
+        var nextId = ytQueueNextId();
+        if(!nextId) return;
+        wantSrc = ytAddParams(ytQueueEmbed(nextId));
+      }
       djEnsureFrame();
-      if(djSrc === ytCurrentSrc){ djCheckDedupe(); return; }
-      djSrc = ytCurrentSrc; djReady = false; djVideoId = "";
+      if(djSrc === wantSrc){ djCheckDedupe(); return; }
+      djSrc = wantSrc; djReady = false; djVideoId = "";
       djState = -1; djWantPause = true; djDedupedFor = "";
       djCurrentTime = 0; djPrimed = false; djSkipCount = 0;
       djLoadAt = Date.now(); djStateAt = djLoadAt;
@@ -2041,7 +2188,7 @@ if(TV){
       djRecoverAt = 0; djRecoverCount = 0; djBadVideoId = "";
       djFrame.style.opacity = "0";
       djFrame.style.visibility = "visible";
-      djFrame.src = ytCurrentSrc;
+      djFrame.src = wantSrc;
     }
     function djReadyToFade(allowRecent){
       if(!(ytDj && youtubeActive && ytIsPlaylist() &&
@@ -2055,6 +2202,8 @@ if(TV){
       /* Not a recent repeat (unless skips are exhausted or the
          front song already ended and waiting would leave a
          gap): "next" queues until dedupe lands a clean pick. */
+      if(ytQueueMode())
+        return djVideoId === ytQueueNextId();
       if(!allowRecent && djSkipCount < 10 &&
          ytRecent.indexOf(djVideoId) >= 0) return false;
       return true;
@@ -2089,7 +2238,7 @@ if(TV){
         if(Date.now() > djPendingNextUntil){
           clearInterval(djNextTimer); djNextTimer = null;
           djPendingNextUntil = 0;
-          ytCommand("nextVideo");
+          if(!ytQueueAdvance()) ytCommand("nextVideo");
           return;
         }
         djMaybePreload();
@@ -2117,7 +2266,13 @@ if(TV){
       incFrame.style.zIndex = "0"; incFrame.style.opacity = "1";
       incFrame.style.visibility = "visible";
       ytReady = true; ytWasPlaying = true; ytShuffleSent = true;
-      ytVideoId = djVideoId; ytNoteRecent(ytVideoId);
+      ytVideoId = djVideoId;
+      if(ytQueueMode()){
+        ytQueue.index++;
+        ytQueueEnsureAhead(); ytQueueSave();
+        CHANNELS[idx] = ytQueueChannel();
+        ytCurrentSrc = ytAddParams(CHANNELS[idx].src);
+      } else ytNoteRecent(ytVideoId);
       /* The incoming frame's infoDelivery repeats this same id,
          so without this the new song never fetched comments
          (old song's kept flowing / long delay). Cache from the
@@ -2144,8 +2299,22 @@ if(TV){
       oldFrame.style.zIndex = "0";
       djCommand("mute"); djCommand("setVolume", [0]);
       djCommand("setPlaybackQuality", ["hd720"]);
-      djCommand("nextVideo");
-      djSrc = ytCurrentSrc;
+      if(ytQueueMode()){
+        /* Old front reloads as the exact next queue video.
+           The frame load listeners check element identity,
+           so reloading the swapped frame is safe. */
+        var qNext = ytQueueNextId();
+        if(qNext){
+          djSrc = ytAddParams(ytQueueEmbed(qNext));
+          oldFrame.src = djSrc;
+        } else {
+          djSrc = "";
+          oldFrame.removeAttribute("src");
+        }
+      } else {
+        djCommand("nextVideo");
+        djSrc = ytCurrentSrc;
+      }
       if(!ytAudible) scheduleYtUnmute();
     }
     function djStartFade(ms, allowRecent){
@@ -2195,7 +2364,14 @@ if(TV){
         oldFrame.style.opacity = "1";
         ytCommand("setVolume", [ytVolume()]);
         djCommand("mute"); djCommand("pauseVideo");
-        djCommand("nextVideo");
+        if(ytQueueMode()){
+          ytQueueDropNext();
+          var qNext2 = ytQueueNextId();
+          if(qNext2){
+            djSrc = ytAddParams(ytQueueEmbed(qNext2));
+            incFrame.src = djSrc;
+          } else { djSrc = ""; incFrame.removeAttribute("src"); }
+        } else djCommand("nextVideo");
       }
       if(djFadeTimer) clearInterval(djFadeTimer);
       djFadeTimer = setInterval(function(){
@@ -2256,7 +2432,8 @@ if(TV){
           djPrimed = false; djPrimeAt = 0;
           if(ytCaptions) djApplySettings();
           if(djVideoId !== ytVideoId &&
-             ytRecent.indexOf(djVideoId) < 0)
+             (ytQueueMode() ? djVideoId === ytQueueNextId()
+                            : ytRecent.indexOf(djVideoId) < 0))
             nicoPrefetch(djVideoId);
         }
         if(typeof info.currentTime === "number"){
@@ -2270,7 +2447,8 @@ if(TV){
            instant it starts (old behaviour) left it unbuffered
            and the fade entry loaded instead. */
         var djClean = djVideoId && djVideoId !== ytVideoId &&
-          ytRecent.indexOf(djVideoId) < 0;
+          (ytQueueMode() ? djVideoId === ytQueueNextId()
+                         : ytRecent.indexOf(djVideoId) < 0);
         if(djWantPause && !djFading && djClean && !djPrimed &&
            (info.playerState === 2 || info.playerState === 5)){
           djPrimed = true; djPrimeAt = Date.now();
@@ -2300,16 +2478,39 @@ if(TV){
       if(djFading || now - djRecoverAt < 6000) return;
       djRecoverAt = now; djRecoverCount++;
       djWantPause = true; djPrimed = false;
-      if(!djReady || djRecoverCount >= 3){
+      if(ytQueueMode() && djRecoverCount >= 3){
+        /* Repeatedly stuck on the exact next: it is likely
+           unavailable -- drop it and preload the following. */
+        ytQueueDropNext();
         djReady = false; djVideoId = ""; djState = -1;
         djLoadAt = now; djStateAt = now; djVideoAt = 0;
         djLastInfoAt = 0; djProgressAt = 0; djBadVideoId = "";
-        djRecoverCount = 0; djSrc = ytCurrentSrc;
-        if(djFrame) djFrame.src = ytCurrentSrc;
+        djRecoverCount = 0;
+        var qNext3 = ytQueueNextId();
+        djSrc = qNext3 ? ytAddParams(ytQueueEmbed(qNext3)) : "";
+        if(djFrame){
+          if(djSrc) djFrame.src = djSrc;
+          else djFrame.removeAttribute("src");
+        }
+      } else if(!djReady || djRecoverCount >= 3){
+        djReady = false; djVideoId = ""; djState = -1;
+        djLoadAt = now; djStateAt = now; djVideoAt = 0;
+        djLastInfoAt = 0; djProgressAt = 0; djBadVideoId = "";
+        djRecoverCount = 0;
+        djSrc = ytQueueMode() && ytQueueNextId() ?
+          ytAddParams(ytQueueEmbed(ytQueueNextId())) :
+          ytCurrentSrc;
+        if(djFrame) djFrame.src = djSrc;
       } else {
         djBadVideoId = djVideoId;
         djState = -1; djStateAt = now;
-        djCommand("mute"); djCommand("nextVideo");
+        djCommand("mute");
+        if(ytQueueMode()){
+          /* Single-video embed has no nextVideo: reload it. */
+          djReady = false; djVideoId = "";
+          djLoadAt = now; djVideoAt = 0;
+          if(djFrame && djSrc) djFrame.src = djSrc;
+        } else djCommand("nextVideo");
       }
     }
     function djWatchPreload(){
@@ -2429,10 +2630,12 @@ if(TV){
           else { ytNoteRecent(ytVideoId); djCheckDedupe();
             if(ytCaptions) applyYtCaptions(true); }
         }
-        if(info.playerState === 0 && ytDj && ytIsPlaylist() &&
+        if(info.playerState === 0 && ytIsPlaylist() &&
            (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
-          djArmPendingNext(800, true, 12000);
-          djStartFade(800, true);
+          if(ytDj){
+            djArmPendingNext(800, true, 12000);
+            djStartFade(800, true);
+          } else ytQueueAdvance();
         }
         if(info.playerState === 1) djMaybePreload();
         if(typeof info.currentTime === "number" &&
@@ -2514,6 +2717,15 @@ if(TV){
           ytFrame.setAttribute("referrerpolicy",
             "strict-origin-when-cross-origin");
           ytFrame.addEventListener("load", function(){
+            /* DJ swaps frame roles; after a swap this element
+               may be the preload, whose reload (queue mode)
+               must not reset the front player's ready flag. */
+            if(this !== ytFrame){
+              djReady = false;
+              djSend({event:"listening", id:"ytFrameDj",
+                      channel:"widget"});
+              return;
+            }
             ytReady = false;
             ytSend({event:"listening", id:"ytFrame",
                     channel:"widget"});
@@ -2526,20 +2738,11 @@ if(TV){
         ytFrame.style.left = "0"; ytFrame.style.top = "0";
         ytFrame.style.zIndex = "0"; ytFrame.style.opacity = "1";
         ytFrame.style.visibility = "visible";
-        /* origin= is required for the IFrame API commands
-           (unMute/setVolume) to be accepted. */
-        var ytSrc = ch.src;
-        if(ytSrc.indexOf("cc_load_policy=") < 0)
-          ytSrc += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
-        if(ytSrc.indexOf("cc_lang_pref=") < 0)
-          ytSrc += "&cc_lang_pref=ja";
-        /* hl=ja: without it the embed UI/caption preference
-           followed the signed-in account and captions came
-           up in Arabic (2026-12-30 report). */
-        if(ytSrc.indexOf("hl=") < 0)
-          ytSrc += "&hl=ja";
-        if(ytSrc.indexOf("origin=") < 0)
-          ytSrc += "&origin=" + encodeURIComponent(location.origin);
+        /* cc_lang_pref=ja + hl=ja: without them the embed
+           caption preference followed the signed-in account
+           and captions came up in Arabic (2026-12-30 report).
+           origin= is required for IFrame API commands. */
+        var ytSrc = ytAddParams(ch.src);
         var ytWillReload = ytFrame.src !== ytSrc;
         ytCurrentSrc = ytSrc; ytVideoId = "";
         ytRefreshRecent();
@@ -2671,7 +2874,8 @@ if(TV){
         ytLastProgressAt = Date.now();
         if(ytPlayerState === 0 &&
            (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
-          if(!djStartFade(800, true)) ytCommand("nextVideo");
+          if(!djStartFade(800, true) && !ytQueueAdvance())
+            ytCommand("nextVideo");
           return;
         }
         if(ytStallStage === 1){
@@ -2796,6 +3000,8 @@ if(TV){
           if(cmdObj.cmd === "next"){
             if(djQueueNext()){
               showRemoteStatus("リモコン受信: 次の動画へ");
+            } else if(ytQueueAdvance()){
+              showRemoteStatus("リモコン受信: 次の動画へ");
             } else if(youtubeActive && ytFrame){
               if(!ytReady) ytSend({event:"listening",
                 id:"ytFrame", channel:"widget"});
@@ -2875,8 +3081,77 @@ if(TV){
           }
           return; /* unknown command: ignore */
         }
+        if(cmdObj && cmdObj.t === "queue"){
+          var qVideos = ytQueueValidVideos(cmdObj.videos);
+          if(!qVideos || qVideos.length > 60) return;
+          if(cmdObj.ch !== undefined &&
+             !/^[A-Za-z0-9_-]{1,64}$/.test(cmdObj.ch || ""))
+            return;
+          if(cmdObj.list !== undefined && cmdObj.list !== "" &&
+             !/^[A-Za-z0-9_-]{10,64}$/.test(cmdObj.list || ""))
+            return;
+          var qName = String(cmdObj.name || "ランダム再生")
+            .replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 60) ||
+            "ランダム再生";
+          var qNonce = (typeof cmdObj.n === "number" &&
+                        cmdObj.n > 0) ? cmdObj.n : 0;
+          /* Quiet re-apply (pollConfig every 30s / reload
+             resume): same queue already playing = no-op;
+             stored queue with this nonce resumes mid-queue. */
+          if(quiet && ytQueue && ytQueue.n === qNonce &&
+             ytQueueMode()) return;
+          if(!quiet && qNonce){
+            var lastQNonce = 0;
+            try{ lastQNonce =
+              +localStorage.getItem("kaoruLastQueueNonce") || 0;
+            }catch(e){}
+            if(qNonce <= lastQNonce) return;
+            try{ localStorage.setItem("kaoruLastQueueNonce",
+              String(qNonce)); }catch(e){}
+          }
+          if(!(ytQueue && ytQueue.n === qNonce)){
+            ytQueue = {n:qNonce, ch:cmdObj.ch || "",
+              list:cmdObj.list || "", name:qName,
+              videos:qVideos.slice(), all:qVideos.slice(),
+              index:0, at:Date.now()};
+          }
+          ytQueue.name = qName;
+          ytQueueEnsureAhead(); ytQueueSave();
+          if(cmdObj.shuffle === true){
+            ytShuffle = true;
+            try{ localStorage.setItem("kaoruYtShuffle","1");
+            }catch(e){}
+          }
+          if(cmdObj.dj === true){
+            ytDj = true;
+            try{ localStorage.setItem("kaoruYtDj","1");
+            }catch(e){}
+          }
+          var qch = ytQueueChannel(), qi = -1;
+          for(var qk = 0; qk < CHANNELS.length; qk++)
+            if(CHANNELS[qk].id === "remote-custom") qi = qk;
+          if(qi < 0){ CHANNELS.push(qch); qi = CHANNELS.length - 1; }
+          else CHANNELS[qi] = qch;
+          remotePin = id;
+          try{ localStorage.setItem("kaoruRemoteChannel", id);
+          }catch(e){}
+          load(qi);
+          updateDjBadge();
+          if(!quiet) showRemoteStatus("リモコン受信: " + qName +
+            "（かぶらない順）");
+          return;
+        }
         var ch = remoteCustomChannel(id);
         if(!ch) return;
+        /* The plain playlist message is published just before
+           the queue on both relays; a slow twin copy can land
+           after the queue and must not clear it. */
+        if(cmdObj && cmdObj.t === "yt" && ytQueue &&
+           cmdObj.list === ytQueue.list &&
+           String(cmdObj.name || "") === ytQueue.name &&
+           ytQueue.at && Date.now() - ytQueue.at < 10000)
+          return;
+        ytQueueClear();
         var ci = -1;
         for(var k = 0; k < CHANNELS.length; k++)
           if(CHANNELS[k].id === "remote-custom") ci = k;
@@ -2894,6 +3169,7 @@ if(TV){
         if(REMOTE_CHANNELS[r][0] === id) ok = true;
       if(!ok) return;
       if(id === "auto"){
+        ytQueueClear();
         if(remotePin){ remotePin = null;
           try{ localStorage.removeItem("kaoruRemoteChannel"); }catch(e){}
           pollConfig(); }
@@ -2902,6 +3178,7 @@ if(TV){
       }
       for(var i = 0; i < CHANNELS.length; i++){
         if(CHANNELS[i].id === id){
+          if(!quiet) ytQueueClear();
           var changed = remotePin !== id;
           remotePin = id;
           try{ localStorage.setItem("kaoruRemoteChannel", id); }catch(e){}
@@ -3034,7 +3311,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.26.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.27.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
