@@ -435,6 +435,21 @@
     background:rgba(10,14,20,.62); color:rgba(255,255,255,.92);
     font-size:22px; pointer-events:none; }
   #remoteToast:empty { display:none; }
+  /* Nico comment flow (2026-12-31, Tetsuki): comments run
+     right-to-left over the video only, niconico style.
+     Badge sits under the DJ badge at top-right. */
+  #nicoBadge { position:absolute; right:18px; top:78px; z-index:3;
+    display:none; padding:6px 18px; border-radius:999px;
+    background:rgba(10,14,20,.62); color:#8be9fd;
+    font-size:30px; font-weight:700; letter-spacing:2px;
+    pointer-events:none; }
+  #nicoLayer { position:absolute; inset:0; z-index:2;
+    overflow:hidden; pointer-events:none; }
+  .nicoComment { position:absolute; left:100%; white-space:nowrap;
+    font-size:40px; font-weight:700; color:#fff;
+    text-shadow:2px 2px 0 #000, -2px 2px 0 #000,
+      2px -2px 0 #000, -2px -2px 0 #000, 0 2px 6px #000;
+    pointer-events:none; will-change:transform; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
   #voiceCredit { position:absolute; right:72px; bottom:6px; z-index:70;
@@ -658,7 +673,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.22.4</div>
+  <div id="patchMark">Version 1.23.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -673,7 +688,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231b";
+var PAGE_VERSION = "20261231c";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -900,6 +915,8 @@ if(TV){
     'title="テレビ映像"></video>' +
     '<div id="ytStatus">映像を読み込み中…</div>' +
     '<div id="djBadge">DJ</div>' +
+    '<div id="nicoBadge">ニコ</div>' +
+    '<div id="nicoLayer"></div>' +
     '<div id="remoteToast"></div>' +
     '<div id="ytShield"></div>';
   (function(){
@@ -1256,6 +1273,144 @@ if(TV){
         ytCommand("unloadModule", ["captions"]);
       }
       djApplySettings();
+    }
+
+    /* Nico comment flow (2026-12-31, Tetsuki "douga no
+       comment wo niconico fuu ni nagasu button"): Space
+       remote sends {"t":"cmd","cmd":"comments","on":bool}.
+       Comments for the current video_id (infoDelivery) are
+       fetched from an Invidious API instance through the
+       same CORS proxy the news uses (direct innertube POST
+       is blocked; measured 2026-12-31: corsproxy.site ->
+       yt.chocolatemoo53.com/api/v1/comments/<id> returns
+       200 JSON). Japanese comments only (2026-12-31 report:
+       chat was English): kana/kanji-bearing comments are
+       kept, others dropped; if none, flow nothing and say
+       so instead of faking. State persists. */
+    var ytComments = false;
+    try{ ytComments =
+      localStorage.getItem("kaoruYtComments") === "1"; }catch(e){}
+    var nicoLayerEl = yt.querySelector("#nicoLayer");
+    var nicoBadgeEl = yt.querySelector("#nicoBadge");
+    var nicoQueue = [], nicoTimer = null, nicoForId = "",
+        nicoFetching = "", nicoLaneAt = [];
+    function updateNicoBadge(){
+      if(nicoBadgeEl)
+        nicoBadgeEl.style.display =
+          (ytComments && youtubeActive) ? "block" : "none";
+    }
+    function nicoStop(){
+      if(nicoTimer){ clearInterval(nicoTimer); nicoTimer = null; }
+      nicoQueue = []; nicoForId = ""; nicoLaneAt = [];
+      if(nicoLayerEl) nicoLayerEl.innerHTML = "";
+      updateNicoBadge();
+    }
+    function nicoClean(t){
+      var d = document.createElement("div");
+      d.innerHTML = String(t || "");
+      return (d.textContent || "")
+        .replace(/https?:\/\/\S+/g, "")
+        .replace(/\s+/g, " ").trim().slice(0, 80);
+    }
+    function nicoIsJapanese(t){
+      return /[぀-ヿ㐀-鿿]/.test(t);
+    }
+    function nicoSpawn(){
+      if(!ytComments || !youtubeActive || !nicoLayerEl ||
+         !nicoQueue.length) return;
+      if(nicoLayerEl.childElementCount >= 24) return;
+      var now = Date.now(), lanes = 10, lane = -1;
+      for(var i = 0; i < lanes; i++){
+        if(!nicoLaneAt[i] || now - nicoLaneAt[i] > 2600){
+          lane = i; break;
+        }
+      }
+      if(lane < 0) return;
+      nicoLaneAt[lane] = now;
+      var text = nicoQueue.shift();
+      nicoQueue.push(text);
+      var el = document.createElement("div");
+      el.className = "nicoComment";
+      el.textContent = text;
+      el.style.top = (4 + lane * 9.2) + "%";
+      nicoLayerEl.appendChild(el);
+      var dist = nicoLayerEl.clientWidth + el.offsetWidth + 40;
+      var dur = 6500 + Math.min(3500, text.length * 90);
+      var anim = el.animate(
+        [{transform:"translateX(0)"},
+         {transform:"translateX(-" + dist + "px)"}],
+        {duration:dur, easing:"linear"});
+      anim.onfinish = function(){ el.remove(); };
+    }
+    function nicoStart(list, vid){
+      nicoQueue = list.slice();
+      for(var i = nicoQueue.length - 1; i > 0; i--){
+        var j = Math.floor(Math.random() * (i + 1));
+        var t = nicoQueue[i]; nicoQueue[i] = nicoQueue[j];
+        nicoQueue[j] = t;
+      }
+      nicoForId = vid;
+      if(nicoTimer) clearInterval(nicoTimer);
+      nicoSpawn();
+      nicoTimer = setInterval(nicoSpawn, 900);
+    }
+    function nicoFetch(vid){
+      if(!ytComments || !youtubeActive || !vid) return;
+      if(nicoForId === vid || nicoFetching === vid) return;
+      nicoFetching = vid;
+      var apis = [
+        "https://yt.chocolatemoo53.com/api/v1/comments/" + vid +
+          "?sort_by=top",
+        "https://inv.nadeko.net/api/v1/comments/" + vid +
+          "?sort_by=top"];
+      var urls = [];
+      apis.forEach(function(api){
+        urls.push("https://corsproxy.site/?" +
+          encodeURIComponent(api));
+      });
+      urls.push("https://api.allorigins.win/raw?url=" +
+        encodeURIComponent(apis[0]));
+      urls.push(apis[0]);
+      var tryUrl = function(k){
+        if(k >= urls.length){
+          nicoFetching = "";
+          if(ytComments && ytVideoId === vid)
+            showRemoteStatus("コメント流し: 取得できませんでした");
+          return;
+        }
+        fetch(urls[k], {cache:"no-store", credentials:"omit"})
+          .then(function(r){
+            if(!r.ok) throw new Error(r.status);
+            return r.json();
+          })
+          .then(function(j){
+            nicoFetching = "";
+            if(!ytComments || ytVideoId !== vid) return;
+            var seen = {}, jp = [];
+            ((j && j.comments) || []).forEach(function(c){
+              var t = nicoClean(c && c.content);
+              if(t.length < 2 || seen[t]) return;
+              seen[t] = 1;
+              if(nicoIsJapanese(t)) jp.push(t);
+            });
+            if(jp.length){
+              nicoStart(jp.slice(0, 60), vid);
+            } else {
+              nicoForId = vid;
+              showRemoteStatus(
+                "コメント流し: 日本語コメントがありません");
+            }
+          })
+          .catch(function(){ tryUrl(k + 1); });
+      };
+      tryUrl(0);
+    }
+    function nicoOnVideo(){
+      if(!ytComments) return;
+      if(nicoLayerEl) nicoLayerEl.innerHTML = "";
+      nicoQueue = []; nicoForId = ""; nicoLaneAt = [];
+      updateNicoBadge();
+      nicoFetch(ytVideoId);
     }
     function ytIsPlaylist(){
       var src = (CHANNELS[idx] && CHANNELS[idx].src) || "";
@@ -1840,6 +1995,7 @@ if(TV){
         if(info.videoData && info.videoData.video_id &&
            info.videoData.video_id !== ytVideoId){
           ytVideoId = info.videoData.video_id;
+          nicoOnVideo();
           if(ytFreshPending) ytMaybeFreshSkip();
           else { ytNoteRecent(ytVideoId); djCheckDedupe();
             if(ytCaptions) applyYtCaptions(true); }
@@ -1967,6 +2123,7 @@ if(TV){
           ytFreshTimer = null; ytFreshSettle();
         }, 20000) : null;
         updateDjBadge();
+        nicoStop(); updateNicoBadge();
         ytDuration = 0; ytCurrentTime = 0;
         djReset();
         ytReady = false; ytWasPlaying = false;
@@ -1991,6 +2148,7 @@ if(TV){
       }
       youtubeActive = false;
       updateDjBadge();
+      nicoStop();
       djReset();
       setYtAudible(false);
       ytTimers.forEach(clearTimeout); ytTimers = [];
@@ -2264,6 +2422,24 @@ if(TV){
               (ytDj ? "ON" : "OFF"));
             return;
           }
+          if(cmdObj.cmd === "comments" &&
+             typeof cmdObj.on === "boolean"){
+            ytComments = cmdObj.on;
+            try{ localStorage.setItem("kaoruYtComments",
+              ytComments ? "1" : "0"); }catch(e){}
+            if(ytComments){
+              updateNicoBadge();
+              if(youtubeActive && ytVideoId) nicoFetch(ytVideoId);
+              else if(!youtubeActive)
+                showRemoteStatus(
+                  "リモコン受信: コメント流し ON（YouTube再生中のみ）");
+              else showRemoteStatus("リモコン受信: コメント流し ON");
+            } else {
+              nicoStop();
+              showRemoteStatus("リモコン受信: コメント流し OFF");
+            }
+            return;
+          }
           return; /* unknown command: ignore */
         }
         var ch = remoteCustomChannel(id);
@@ -2425,7 +2601,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.22.4 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.23.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
