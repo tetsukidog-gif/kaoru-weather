@@ -675,7 +675,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.23.3</div>
+  <div id="patchMark">Version 1.23.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -690,7 +690,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231f";
+var PAGE_VERSION = "20261231g";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1304,7 +1304,8 @@ if(TV){
     var nicoLayerEl = yt.querySelector("#nicoLayer");
     var nicoBadgeEl = yt.querySelector("#nicoBadge");
     var nicoQueue = [], nicoTimer = null, nicoForId = "",
-        nicoLaneAt = [], nicoCache = {}, nicoLoading = {};
+        nicoLaneAt = [], nicoCache = {}, nicoLoading = {},
+        nicoGen = 0;
     function updateNicoBadge(){
       if(nicoBadgeEl)
         nicoBadgeEl.style.display =
@@ -1315,6 +1316,18 @@ if(TV){
       nicoQueue = []; nicoForId = ""; nicoLaneAt = [];
       if(nicoLayerEl) nicoLayerEl.innerHTML = "";
       updateNicoBadge();
+    }
+    /* Clear flowing comments at the moment the video switches
+       (2026-12-31 report: previous video's comments kept
+       flowing over the next one). Keeps the ON state, badge
+       and cache; only what is on screen / queued goes. The
+       generation counter also cancels burst spawns scheduled
+       for the old video. */
+    function nicoClear(){
+      nicoGen++;
+      if(nicoTimer){ clearInterval(nicoTimer); nicoTimer = null; }
+      nicoQueue = []; nicoForId = ""; nicoLaneAt = [];
+      if(nicoLayerEl) nicoLayerEl.innerHTML = "";
     }
     function nicoClean(t){
       var d = document.createElement("div");
@@ -1332,6 +1345,9 @@ if(TV){
     function nicoSpawn(){
       if(!ytComments || !youtubeActive || !nicoLayerEl ||
          !nicoQueue.length) return;
+      if(nicoForId && ytVideoId && nicoForId !== ytVideoId){
+        nicoClear(); return;
+      }
       if(nicoLayerEl.childElementCount >= 24) return;
       /* Pick the longest-idle free lane so comments spread
          over the whole height. Filling from lane 0 down meant
@@ -1382,8 +1398,11 @@ if(TV){
       if(nicoTimer) clearInterval(nicoTimer);
       /* Start with a few at once (staggered) instead of one
          comment, then a 0.9s wait for the next. */
+      var gen = ++nicoGen;
       for(var k = 0; k < 4; k++)
-        setTimeout(nicoSpawn, k * 400);
+        setTimeout(function(){
+          if(gen === nicoGen) nicoSpawn();
+        }, k * 400);
       nicoTimer = setInterval(nicoSpawn, 800);
     }
     function nicoLoad(vid, done){
@@ -1478,8 +1497,7 @@ if(TV){
     }
     function nicoOnVideo(){
       if(!ytComments) return;
-      if(nicoLayerEl) nicoLayerEl.innerHTML = "";
-      nicoQueue = []; nicoForId = ""; nicoLaneAt = [];
+      nicoClear();
       updateNicoBadge();
       nicoFetch(ytVideoId);
     }
@@ -1808,6 +1826,11 @@ if(TV){
     function djStartFade(ms, allowRecent){
       if(!djReadyToFade(allowRecent)) return false;
       djFading = true; djWantPause = false;
+      /* The incoming song is taking over now: old comments go
+         immediately, not at fade end. Its comments are
+         prefetched, so they start at the swap. */
+      nicoClear();
+      if(djVideoId) nicoPrefetch(djVideoId);
       var oldFrame = ytFrame, incFrame = djFrame;
       incFrame.style.visibility = "visible";
       incFrame.style.zIndex = "1"; incFrame.style.opacity = "0";
@@ -2451,6 +2474,7 @@ if(TV){
             } else if(youtubeActive && ytFrame){
               if(!ytReady) ytSend({event:"listening",
                 id:"ytFrame", channel:"widget"});
+              nicoClear();
               ytCommand("nextVideo");
               showRemoteStatus("リモコン受信: 次の動画へ");
             } else {
@@ -2685,7 +2709,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.23.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.23.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
