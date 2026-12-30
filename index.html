@@ -253,7 +253,7 @@
   body.tv #screenTitle.warn { font-size:34px; }
   body.tv #examCountdown { font-size:23px; margin:0 auto; padding:5px 18px; }
   body.tv #weatherSummary { font-size:29px; }
-  body.tv #screens { width:1920px; top:104px; height:694px; }
+  body.tv #screens { width:1920px; top:104px; height:836px; } /* taller since 1.21.0: slim ticker replaces 200px weekly band */
   body.tv .screen { padding:6px 12px; }
   body.tv .screen.offRight { transform:translateX(1920px); }
   body.tv .screen.offLeft  { transform:translateX(-1920px); }
@@ -292,25 +292,57 @@
     min-width:96px; text-align:center; font-size:22px; padding:3px 6px;
     line-height:1.1; }
   body.tv .newsMain .chip { font-size:24px; padding:4px 18px; line-height:1.15; }
-  body.tv .newsMain .headline { font-size:27px; line-height:1.12;
+  body.tv .newsMain .headline { font-size:29px; line-height:1.12;
     -webkit-line-clamp:2; }
-  body.tv .newsBubble .headline { font-size:19px; line-height:1.12;
+  body.tv .newsBubble .headline { font-size:21px; line-height:1.12;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
   body.tv #graphRow { margin-left:1272px; margin-right:36px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
   body.tv .graphCard { padding:10px 20px; overflow:hidden; }
   body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
-  body.tv .graphCard canvas { height:238px; }
-  /* weekly band along the bottom (weekRow node moved out in TV) */
-  body.tv #weekRow { position:absolute; left:36px; bottom:52px;
-    width:1848px; height:200px; margin:0; gap:12px; z-index:35; }
-  body.tv .dayCard { padding:8px 4px 10px; border-radius:20px; overflow:hidden; }
-  body.tv .dayCard .dow { font-size:27px; line-height:1.1; }
-  body.tv .dayCard .wicon { font-size:44px; line-height:1.08; }
-  body.tv .dayCard .wcond { font-size:23px; line-height:1.12; }
-  body.tv .dayCard .wtemp { font-size:31px; line-height:1.12; }
-  body.tv .dayCard .wrain { font-size:22px; line-height:1.12; }
+  body.tv .graphCard canvas { height:320px; }
+  /* Weekly weather on TV (1.21.0, Tetsuki: always-on weekly
+     band along the bottom was wasteful -> news ticker instead).
+     weekRow stays inside the week screen, compact under the
+     video (video ends y805, screens end y940), so the weekly
+     forecast still shows in rotation but no longer occupies
+     the bottom band on every screen. */
+  body.tv #weekRow { position:absolute; left:36px; bottom:8px;
+    width:1232px; height:119px; margin:0; gap:10px; z-index:35; }
+  body.tv .dayCard { padding:6px 4px; border-radius:18px; overflow:hidden; }
+  body.tv .dayCard .dow { font-size:20px; line-height:1.1; }
+  body.tv .dayCard .wicon { font-size:30px; line-height:1.08; }
+  body.tv .dayCard .wcond { display:none; } /* icon conveys it at this size */
+  body.tv .dayCard .wtemp { font-size:24px; line-height:1.12; }
+  body.tv .dayCard .wrain { font-size:18px; line-height:1.12; }
+  /* News ticker along the bottom (TV only, 1.21.0): headlines
+     from every category scroll right-to-left; the track holds
+     the list twice and animates -50% for a seamless loop.
+     Duration is set in renderTicker from the measured width. */
+  #newsTicker { display:none; }
+  body.tv #newsTicker { position:absolute; left:36px; bottom:48px;
+    width:1848px; height:76px; z-index:35; display:flex;
+    align-items:center; gap:20px; padding:0 24px; overflow:hidden;
+    border-radius:20px; background:rgba(16,21,30,.78);
+    border:2px solid rgba(255,255,255,.13); }
+  #tickerLabel { flex:none; font-size:26px; font-weight:700;
+    color:#10151e; background:#ffd65c; border-radius:999px;
+    padding:4px 20px; line-height:1.2; }
+  #tickerView { flex:1; min-width:0; overflow:hidden;
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);
+            mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent); }
+  #tickerTrack { display:inline-flex; align-items:center; gap:64px;
+    white-space:nowrap; will-change:transform;
+    animation:tickerScroll 120s linear infinite; }
+  @keyframes tickerScroll {
+    from { transform:translateX(0); }
+    to   { transform:translateX(-50%); } }
+  .tickerItem { display:inline-flex; align-items:center; gap:14px;
+    font-size:32px; color:#eef3fa; }
+  .tickerItem .tcat { flex:none; font-size:22px; font-weight:700;
+    color:#10151e; border-radius:999px; padding:2px 14px; line-height:1.25; }
+  .tickerItem .tsrc { font-size:22px; color:rgba(201,210,220,.6); }
   /* rain screen on TV (2026-12-30, Tetsuki: "radar is hiding
      the TV programme"): the video stays visible like the news
      and week screens; radar + warning stack in the right info
@@ -576,6 +608,7 @@
     </section>
   </div>
 
+  <div id="newsTicker"><span id="tickerLabel">ニュース</span><div id="tickerView"><div id="tickerTrack"></div></div></div>
   <div id="kaoruLayer"><div id="kaoruBench"></div><div id="kaoruShadow"></div><div id="kaoruExtra"></div></div>
   <div id="updated"></div>
   <div id="dots">
@@ -584,7 +617,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.20.8</div>
+  <div id="patchMark">Version 1.21.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -599,7 +632,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230ag";
+var PAGE_VERSION = "20261230ah";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -2294,8 +2327,8 @@ if(TV){
     });
   })();
   document.getElementById("shift").appendChild(yt);
-  /* weekly weather becomes the always-on bottom band in TV mode */
-  document.getElementById("shift").appendChild(document.getElementById("weekRow"));
+  /* weekRow stays inside the week screen on TV (1.21.0);
+     the bottom band is the news ticker now. */
   /* TV graph canvases: backing store matched to the narrow
      right column (560x238 CSS, 2x) instead of the phone
      1400/680 widths, whose labels shrank and overlapped
@@ -2339,7 +2372,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.20.8 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.21.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -13987,6 +14020,7 @@ function renderNews(byCat){
     cards.push(c || {cat:cat, title:"ニュース取得中…", empty:true});
   });
   newsCards = cards;
+  renderTicker(byCat);
   /* main starts at Fukuyama, else first available headline,
      then rotates through all 7 every 3s (see timer below) */
   newsMainIdx = 0;
@@ -13997,6 +14031,53 @@ function renderNews(byCat){
   newsStartIdx = newsMainIdx;
   renderNewsLayout();
   noteUpdate("news", cards.map(function(c){ return c.cat+c.title; }).join("\n"));
+}
+
+/* News ticker (TV bottom band, 1.21.0): up to 4 headlines per
+   category in GRID_ORDER, deduped, weather-forecast headlines
+   skipped like the cards. Rebuild only when the headline set
+   actually changes, so progressive per-category renders and
+   the 5-min cycle do not restart the scroll mid-way. */
+var tickerSig = "";
+function renderTicker(byCat){
+  var track = $("tickerTrack");
+  if(!track) return;
+  var seen = {}, items = [];
+  GRID_ORDER.forEach(function(cat){
+    var taken = 0;
+    (byCat[cat]||[]).forEach(function(raw){
+      if(taken >= 4) return;
+      var it = typeof raw === "string" ? {title:raw} : raw;
+      if(!it || !it.title || isWeatherForecast(it.title)) return;
+      var key = it.title.replace(/[\s\u3000]/g,"").slice(0,24);
+      if(seen[key]) return;
+      seen[key] = 1; taken++;
+      items.push({cat:cat, title:it.title, source:it.source||""});
+    });
+  });
+  var sig = items.map(function(i){ return i.cat+"|"+i.title; }).join("\n");
+  if(sig === tickerSig) return;
+  tickerSig = sig;
+  if(!items.length){
+    track.innerHTML = '<span class="tickerItem">ニュース取得中…</span>';
+    track.style.animation = "none";
+    return;
+  }
+  var html = items.map(function(i){
+    var col = CAT_COLORS[i.cat] || "#f0f3f7";
+    return '<span class="tickerItem"><span class="tcat" style="background:'+
+      col+'">'+esc(i.cat)+'</span>'+esc(i.title)+
+      (i.source ? '<span class="tsrc">'+esc(i.source)+'</span>' : "")+
+      '</span>';
+  }).join("");
+  /* list twice + translateX(-50%) = seamless loop; the trailing
+     gap comes from the flex gap between the two halves */
+  track.innerHTML = html + html;
+  track.style.animation = "none";
+  void track.offsetWidth; /* restart from the beginning */
+  var half = track.scrollWidth / 2;
+  var secs = Math.max(30, Math.round(half / 130)); /* ~130px/s */
+  track.style.animation = "tickerScroll " + secs + "s linear infinite";
 }
 var newsCards = [], newsMainIdx = 0, newsStartIdx = 0, newsTimer = null;
 var newsNodes = [], newsSig = "", newsRenderedOnce = false;
