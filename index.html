@@ -88,9 +88,20 @@
   .screen { position:absolute; inset:0; padding:14px 48px 10px;
     transition:transform .35s cubic-bezier(.45,.05,.25,1), opacity .35s ease;
     will-change:transform,opacity; }
-  .screen.offRight { transform:translateX(2340px); opacity:0; }
-  .screen.offLeft  { transform:translateX(-2340px); opacity:0; }
-  .screen.on       { transform:translateX(0); opacity:1; }
+  /* Perf (1.32.0): off screens become visibility:hidden after
+     the slide-out, so the compositor stops painting two full
+     2340px screens (news cards / radar canvas) forever behind
+     the visible one. Slide-in flips visibility immediately. */
+  .screen.offRight { transform:translateX(2340px); opacity:0;
+    visibility:hidden;
+    transition:transform .35s cubic-bezier(.45,.05,.25,1),
+      opacity .35s ease, visibility 0s .35s; }
+  .screen.offLeft  { transform:translateX(-2340px); opacity:0;
+    visibility:hidden;
+    transition:transform .35s cubic-bezier(.45,.05,.25,1),
+      opacity .35s ease, visibility 0s .35s; }
+  .screen.on       { transform:translateX(0); opacity:1;
+    visibility:visible; }
 
   /* B1: one big main bubble (Fukuyama first) + 6 chat bubbles.
      Grid was hard to read (2026-12-29); small radar removed,
@@ -459,8 +470,8 @@
     white-space:normal; overflow-wrap:anywhere;
     text-align:center; letter-spacing:.04em;
     font-size:40px; font-weight:700; color:#fff; opacity:0;
-    text-shadow:0 2px 18px rgba(0,0,0,.78),
-      0 0 26px rgba(255,205,226,.30);
+    text-shadow:0 2px 10px rgba(0,0,0,.78),
+      0 0 14px rgba(255,205,226,.26);
     pointer-events:none; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
@@ -704,7 +715,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.31.2</div>
+  <div id="patchMark">Version 1.32.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +730,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ac";
+var PAGE_VERSION = "20261231ad";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3683,7 +3694,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.31.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.32.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -14431,12 +14442,27 @@ function applyPeriod(){
 
 /* ---------- clock ---------- */
 var lastClockSec = -1;
+var clockMainNode = null, clockSecNode = null, lastClockMin = "";
 function tickClock(){
   var now = new Date(), sec = now.getSeconds();
   if(sec === lastClockSec) return; /* no DOM write if unchanged */
   lastClockSec = sec;
-  $("clock").innerHTML = pad2(now.getHours())+":"+pad2(now.getMinutes())+
-    "<span class=\"sec\">"+pad2(sec)+"</span>";
+  /* Perf (1.32.0): innerHTML rebuilt the seconds span every
+     second (parse + node churn on the main thread, forever).
+     Build the two text nodes once and write textContent;
+     the HH:MM part only changes once a minute. */
+  if(!clockMainNode){
+    var clockEl = $("clock");
+    clockMainNode = document.createTextNode("");
+    clockSecNode = document.createElement("span");
+    clockSecNode.className = "sec";
+    clockEl.appendChild(clockMainNode);
+    clockEl.appendChild(clockSecNode);
+  }
+  var hm = pad2(now.getHours())+":"+pad2(now.getMinutes());
+  if(hm !== lastClockMin){ lastClockMin = hm;
+    clockMainNode.nodeValue = hm; }
+  clockSecNode.textContent = pad2(sec);
 }
 
 /* ---------- weather (Open-Meteo; JMA wording for today/tomorrow) ---------- */
@@ -16122,15 +16148,25 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
       v.style.width = (m.cw*k)+"px"; v.style.height = (m.ch*k)+"px";
     }
     if(v.style.display !== "block") v.style.display = "block";
-    v.style.transform = "translate3d("+pose.x+"px,"+
+    /* Perf: identical transform strings (dance in place,
+       sleep, peek) skip the style write entirely. */
+    var tf = "translate3d("+pose.x+"px,"+
       (GROUND+pose.feetOff*BASE_H/190)+"px,0) scale("+
       ((flip?-1:1)*(pose.sx||1))+","+(pose.sy||1)+
       ") rotate("+((pose.rot||0)*(flip?-1:1))+
       "deg) translate("+(-m.ax*k)+"px,"+(-m.ay*k)+"px)";
+    if(v._tf !== tf){ v._tf = tf; v.style.transform = tf; }
     var op = Math.round(opacity*100)/100;
     if(v._op !== op){ v._op = op; v.style.opacity = op; }
   }
   var elsNames = Object.keys(els);
+  /* Perf (1.32.0): cache the three overlay elements and the
+     DJ flag instead of getElementById x3 + localStorage read
+     on every draw frame (30/s on TV). DJ flag refreshes 1/s,
+     so a remote MIX toggle still lands within a second. */
+  var shadowEl = $("kaoruShadow"), benchEl = $("kaoruBench"),
+      extraEl = $("kaoruExtra");
+  var djFlagCache = false, djFlagAt = 0, lastSweepAt = 0;
   var startAt = performance.now() - 1600, lastDrawAt = 0, lastNow = -1,
       lastResumeAt = 0, srcSetAt = {};
   function draw(nowMs){
@@ -16172,9 +16208,13 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
        no teleport); the periodic dance segment covers the
        rest of the time. */
     if(TV && window.__kaoruYtAudible){
-      var djOn = false;
-      try{ djOn = localStorage.getItem("kaoruYtDj") === "1"; }
-      catch(e){}
+      if(nowMs - djFlagAt > 1000){
+        djFlagAt = nowMs;
+        try{ djFlagCache =
+          localStorage.getItem("kaoruYtDj") === "1"; }
+        catch(e){ djFlagCache = false; }
+      }
+      var djOn = djFlagCache;
       if(djOn){
         var baseX = Math.max(240, Math.min(1320, pose.x));
         pose = {clip:"dance", x:baseX, flip:false,
@@ -16282,34 +16322,43 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
         prev = null; prevPose = null;
       }
     }
-    elsNames.forEach(function(name){
-      if(name !== cur && name !== prev && els[name].style.display !== "none"){
-        els[name].style.display = "none"; els[name].style.opacity = "0";
-        if(!els[name].paused) els[name].pause();
-      }
-    });
+    /* Duplicate-hide sweep at 1/s (was every frame over all
+       clips): clip changes already hide the previous clip, so
+       this is only a safety net and 1s is plenty. */
+    if(nowMs - lastSweepAt > 1000){
+      lastSweepAt = nowMs;
+      elsNames.forEach(function(name){
+        if(name !== cur && name !== prev && els[name].style.display !== "none"){
+          els[name].style.display = "none"; els[name].style.opacity = "0";
+          if(!els[name].paused) els[name].pause();
+        }
+      });
+    }
     lastPose = pose;
     /* Shadow/bench/extra: transform-only, cached size/text
        (left/top/textContent writes every frame were layout). */
-    var sh = $("kaoruShadow");
+    var sh = shadowEl;
     var shW = Math.round(META[pose.clip].shadow*BASE_H/265*(pose.sm||1));
     if(pose.extra === "dance") shW = Math.round(shW*1.35);
     if(sh._w !== shW){ sh._w = shW; sh.style.width = shW+"px";
       sh.style.left = "0px"; sh.style.top = "0px"; }
-    sh.style.transform = "translate3d("+pose.x+"px,"+(GROUND+6)+
+    var shTf = "translate3d("+pose.x+"px,"+(GROUND+6)+
       "px,0) translate(-50%,-50%)";
+    if(sh._tf !== shTf){ sh._tf = shTf; sh.style.transform = shTf; }
     var shOp = pose.hidden ? 0 : 0.8;
     if(sh._op !== shOp){ sh._op = shOp; sh.style.opacity = shOp; }
-    var bench = $("kaoruBench");
+    var bench = benchEl;
     if(!bench._sized){ bench._sized = 1;
       bench.style.width = BASE_H+"px";
       bench.style.height = (84*BASE_H/210)+"px";
       bench.style.left = "0px"; bench.style.top = "0px"; }
-    bench.style.transform = "translate3d("+pose.x+"px,"+
+    var bTf = "translate3d("+pose.x+"px,"+
       (GROUND+pose.feetOff*BASE_H/190+4)+"px,0) translateX(-50%)";
+    if(bench._tf !== bTf){ bench._tf = bTf;
+      bench.style.transform = bTf; }
     var bOp = cur==="ride" ? Math.round(fade*100)/100 : 0;
     if(bench._op !== bOp){ bench._op = bOp; bench.style.opacity = bOp; }
-    var ex = $("kaoruExtra");
+    var ex = extraEl;
     var txt = pose.extra ? (EXTRA_TEXT[pose.extra]||"") : "";
     if(pose.extra === "sleep")
       txt = ["Z","Z z","Z z z"][Math.floor(nowMs/900)%3];
@@ -16318,11 +16367,12 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     var exFade = pose.extra ? ease(clamp01((now-extraStart-0.07)/0.2)) : 0;
     var eOp = Math.round(exFade*100)/100;
     if(ex._op !== eOp){ ex._op = eOp; ex.style.opacity = eOp; }
-    ex.style.transform = "translate3d("+(pose.x+55)+"px,"+
+    var exTf = "translate3d("+(pose.x+55)+"px,"+
       (GROUND+pose.feetOff*BASE_H/190-
       (pose.clip==="sleep" ? BASE_H*.58 :
        pose.clip==="peek" ? BASE_H*.5 : BASE_H-10)+
       (1-exFade)*6)+"px,0) translate(-50%,-100%)";
+    if(ex._tf !== exTf){ ex._tf = exTf; ex.style.transform = exTf; }
   }
   requestAnimationFrame(draw);
 })();

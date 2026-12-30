@@ -20,7 +20,20 @@ self.addEventListener("fetch", function(e){
      fetch other origins directly. */
   if(new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request, {cache:"no-store"}).catch(function(){
+    fetch(e.request, {cache:"no-store"}).then(function(res){
+      /* Perf/offline (1.32.0): network-first stays (freshness
+         unchanged), but actually fill the offline cache for
+         the page shell. config.json is excluded: it is polled
+         every 10s and must never be served stale. */
+      var path = new URL(e.request.url).pathname;
+      if(res.ok && !/config\.json$/.test(path)){
+        var copy = res.clone();
+        caches.open("kaoru-shell-v1").then(function(c){
+          c.put(e.request, copy);
+        }).catch(function(){});
+      }
+      return res;
+    }).catch(function(){
       return caches.match(e.request);
     })
   );
