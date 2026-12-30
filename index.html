@@ -584,7 +584,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.20.5</div>
+  <div id="patchMark">Version 1.20.6</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -599,7 +599,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230ad";
+var PAGE_VERSION = "20261230ae";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1144,11 +1144,17 @@ if(TV){
        fresh embed follows the viewer's YouTube preference.
        loadModule/unloadModule("captions") is the IFrame API
        caption toggle; ON also pins the Japanese track. */
-    var ytCaptions = false;
+    var ytCaptions = false, ytCaptionsSent = false;
     try{ ytCaptions =
       localStorage.getItem("kaoruYtCaptions") === "1"; }catch(e){}
-    function applyYtCaptions(){
+    function applyYtCaptions(force){
       if(!youtubeActive || !ytFrame) return;
+      /* infoDelivery fires repeatedly; re-sending unloadModule
+         + djApplySettings (setShuffle to the preload) on every
+         report was needless command spam (2026-12-30 phantom
+         next investigation). Apply once per load unless forced. */
+      if(ytCaptionsSent && !force) return;
+      ytCaptionsSent = true;
       if(!ytReady)
         ytSend({event:"listening", id:"ytFrame", channel:"widget"});
       if(ytCaptions){
@@ -1406,7 +1412,12 @@ if(TV){
     }
     setInterval(function(){
       if(!djReadyToFade()) return;
-      if(ytDuration > 20 && ytCurrentTime > 0){
+      /* Phantom-next guard: duration/currentTime can briefly
+         belong to different songs right after a change, making
+         rem look tiny mid-song. Only fade on fresh reports
+         (>15s into the song, info <2.5s old). */
+      if(ytDuration > 20 && ytCurrentTime > 15 &&
+         Date.now() - ytLastProgressAt < 2500){
         var rem = ytDuration - ytCurrentTime;
         /* Prime the preload ~15s out if it never actually
            played: a muted play/pause cycle makes YouTube
@@ -1483,7 +1494,8 @@ if(TV){
           ytNoteRecent(ytVideoId);
           djCheckDedupe();
         }
-        if(info.playerState === 0 && djReadyToFade())
+        if(info.playerState === 0 && djReadyToFade() &&
+           (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3))
           djStartFade(800);
         if(info.playerState === 1) djMaybePreload();
         if(typeof info.currentTime === "number" &&
@@ -1589,6 +1601,7 @@ if(TV){
         djReset();
         ytReady = false; ytWasPlaying = false;
         ytBlocked = false; ytAttempts = 0; ytShuffleSent = false;
+        ytCaptionsSent = false;
         ytLastProgressAt = Date.now(); ytLastTime = -1;
         ytPlayerState = -1; ytStallStage = 0;
         setYtAudible(false);
@@ -1699,7 +1712,8 @@ if(TV){
         if(Date.now() - ytLastProgressAt < 25000) return;
         ytStallStage++;
         ytLastProgressAt = Date.now();
-        if(ytPlayerState === 0){
+        if(ytPlayerState === 0 &&
+           (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
           if(!djStartFade(800)) ytCommand("nextVideo");
           return;
         }
@@ -1740,6 +1754,12 @@ if(TV){
        a channel id; only REMOTE_CHANNELS ids are accepted.
        Remote pin overrides config.json until "auto" is sent. */
     var remoteSeen = {}, remoteLastTime = 0, remoteLastMsg = "", remoteStatusTimer = null;
+    var remotePageStartAt = Date.now();
+    /* Persist last processed message time so replays after a
+       reload are ignored even before the nonce check. */
+    try{ remoteLastTime =
+      +localStorage.getItem("kaoruRemoteLastTime") || 0;
+    }catch(e){}
     function showRemoteStatus(text){
       setStatus(text);
       if(remoteStatusTimer) clearTimeout(remoteStatusTimer);
@@ -1789,7 +1809,16 @@ if(TV){
              on quiet re-apply or from a stale SSE/poll replay
              after reload. Live taps arrive within seconds. */
           if(quiet) return;
-          if(msgTime && Date.now()/1000 - msgTime > 90) return;
+          /* Tightened 90s -> 25s, and a command must postdate
+             this page load (3s slack): SSE/poll replay the last
+             5 min after every self-reload, and a replayed
+             "next" is indistinguishable from a real press.
+             Live taps arrive in seconds (SSE) or <=10s (poll
+             fallback); a tap sent during a reload can simply
+             be tapped again. */
+          if(msgTime && Date.now()/1000 - msgTime > 25) return;
+          if(msgTime && msgTime * 1000 < remotePageStartAt - 3000)
+            return;
           /* Nonce guard (2026-12-30 phantom-next report): SSE/
              poll replay the last 5 minutes on every reload, and
              this page reloads itself on version bumps -- a
@@ -1826,14 +1855,11 @@ if(TV){
               ytShuffle ? "1" : "0"); }catch(e){}
             if(youtubeActive && ytFrame){
               applyYtShuffle();
-              /* Shuffle only reorders upcoming videos; skip
-                 once so random playback starts immediately
-                 (playlists only -- a single video has no next). */
-              if(ytShuffle && ytIsPlaylist())
-                setTimeout(function(){
-                  if(youtubeActive && !djStartFade(1500))
-                    ytCommand("nextVideo");
-                }, 600);
+              /* No auto-skip on shuffle ON (2026-12-30 report:
+                 "oshitenai noni tsugi oshita koto ni naru").
+                 The skip looked exactly like a phantom next
+                 press; shuffle now only reorders upcoming
+                 songs, and DJ preload dedupe keeps it random. */
             }
             showRemoteStatus("リモコン受信: ランダム再生 " +
               (ytShuffle ? "ON" : "OFF"));
@@ -1844,7 +1870,7 @@ if(TV){
             ytCaptions = cmdObj.on;
             try{ localStorage.setItem("kaoruYtCaptions",
               ytCaptions ? "1" : "0"); }catch(e){}
-            if(youtubeActive && ytFrame) applyYtCaptions();
+            if(youtubeActive && ytFrame) applyYtCaptions(true);
             showRemoteStatus("リモコン受信: 字幕 " +
               (ytCaptions ? "ON" : "OFF"));
             return;
@@ -1917,7 +1943,10 @@ if(TV){
       if(msg === remoteLastMsg && m.time &&
          m.time - remoteLastTime <= 3) return;
       remoteLastMsg = msg;
-      if(m.time) remoteLastTime = m.time;
+      if(m.time){ remoteLastTime = m.time;
+        try{ localStorage.setItem("kaoruRemoteLastTime",
+          String(m.time)); }catch(e){}
+      }
       applyRemote(msg, false, m.time || 0);
     }
     REMOTE_HOSTS.forEach(function(host){
@@ -2024,7 +2053,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.20.5 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.20.6 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
