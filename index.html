@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.30.1</div>
+  <div id="patchMark">Version 1.30.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231y";
+var PAGE_VERSION = "20261231z";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1988,6 +1988,37 @@ if(TV){
     /* A queue preload that never plays (unavailable video):
        drop it from the queue so the following song preloads
        instead of the fade dying on the same bad pick. */
+    /* Next from a single video (2026-12-31 report: "next
+       stopped working"). Playing a recommended video is a
+       single-video embed: it has no playlist, so the plain
+       nextVideo command does nothing at all, and the queue
+       used to be cleared when the single video was sent --
+       "next" was a dead button until a channel was re-picked.
+       The queue is now kept while a single video plays, and
+       "next" (or the video ending) resumes it one track on. */
+    function ytQueueResumeAdvance(){
+      if(!ytQueue || ytQueueMode()) return false;
+      ytQueue.index++;
+      ytQueueEnsureAhead(); ytQueueSave();
+      nicoClear();
+      var qch = ytQueueChannel(), qi = -1;
+      for(var qk = 0; qk < CHANNELS.length; qk++)
+        if(CHANNELS[qk].id === "remote-custom") qi = qk;
+      if(qi < 0){ CHANNELS.push(qch); qi = CHANNELS.length - 1; }
+      else CHANNELS[qi] = qch;
+      /* Persist a queue pin (same nonce) so reloads and the
+         quiet poll re-apply resume this queue, not the
+         single video that was playing before "next". */
+      remotePin = JSON.stringify({t:"queue", ch:ytQueue.ch,
+        list:ytQueue.list, name:ytQueue.name,
+        videos:ytQueue.all.slice(0, 40), shuffle:true,
+        dj:true, n:ytQueue.n});
+      try{ localStorage.setItem("kaoruRemoteChannel",
+        remotePin); }catch(e){}
+      load(qi);
+      updateDjBadge();
+      return true;
+    }
     function ytQueueDropNext(){
       if(!ytQueueMode() || !ytQueueNextId()) return;
       ytQueue.videos.splice(ytQueue.index + 1, 1);
@@ -2022,6 +2053,7 @@ if(TV){
         djLastInfoAt = 0, djProgressAt = 0, djRecoverAt = 0,
         djRecoverCount = 0, djBadVideoId = "",
         djPendingNextUntil = 0, djPendingFadeMs = 1500,
+        djFadeStartedAt = 0,
         djPendingEndAt = 0,
         djPendingAllowRecent = false,
         ytCurrentSrc = "", ytVideoId = "", ytDuration = 0,
@@ -2164,7 +2196,8 @@ if(TV){
       if(djFadeTimer){ clearInterval(djFadeTimer); djFadeTimer = null; }
       if(typeof djNextTimer !== "undefined" && djNextTimer){
         clearInterval(djNextTimer); djNextTimer = null; }
-      djFading = false; djReady = false; djVideoId = "";
+      djFading = false; djFadeStartedAt = 0;
+      djReady = false; djVideoId = "";
       djState = -1; djWantPause = false; djSrc = "";
       djDedupedFor = ""; djCurrentTime = 0; djPrimed = false;
       djLoadAt = 0; djStateAt = 0; djVideoAt = 0;
@@ -2267,6 +2300,28 @@ if(TV){
        there is no gap -- then crossfade. Only on timeout fall
        back to a plain next. */
     var djNextTimer = null;
+    /* A fade that somehow never finishes/aborts (exception
+       mid-setup, lost player reports) used to wedge every
+       later "next": djQueueNext armed the pending timer, but
+       the timer returned early while djFading, so its
+       deadline fallback never fired. Force-clear stale
+       fades so "next" always lands somewhere. */
+    function djForceClearFade(){
+      if(djFadeTimer){ clearInterval(djFadeTimer);
+        djFadeTimer = null; }
+      djFading = false; djFadeStartedAt = 0;
+      djWantPause = true; djPrimed = false;
+      if(djFrame){ djFrame.style.opacity = "0";
+        djFrame.style.zIndex = "0"; }
+      if(ytFrame){ ytFrame.style.opacity = "1";
+        ytFrame.style.zIndex = "0"; }
+      ytCommand("setVolume", [ytVolume()]);
+      djCommand("mute"); djCommand("pauseVideo");
+    }
+    function djFadeStale(){
+      return djFading && djFadeStartedAt &&
+        Date.now() - djFadeStartedAt > 15000;
+    }
     function djArmPendingNext(ms, allowRecent, waitMs, extend, endAt){
       /* Auto/ended callers fire repeatedly; only a manual
          press may extend the deadline, otherwise a broken
@@ -2284,19 +2339,23 @@ if(TV){
           clearInterval(djNextTimer); djNextTimer = null;
           djPendingNextUntil = 0; djPendingEndAt = 0; return;
         }
-        if(djFading) return;
         if(Date.now() > djPendingNextUntil){
+          if(djFading && !djFadeStale()) return;
+          if(djFading) djForceClearFade();
           clearInterval(djNextTimer); djNextTimer = null;
           djPendingNextUntil = 0; djPendingEndAt = 0;
-          if(!ytQueueAdvance()) ytCommand("nextVideo");
+          if(!ytQueueAdvance() && !ytQueueResumeAdvance())
+            ytCommand("nextVideo");
           return;
         }
+        if(djFading) return;
         djMaybePreload();
         djStartFade(djPendingFadeMs, djPendingAllowRecent,
           djPendingEndAt);
       }, 150);
     }
     function djQueueNext(){
+      if(djFadeStale()) djForceClearFade();
       if(!(ytDj && youtubeActive && ytIsPlaylist() && ytFrame))
         return false;
       /* No preload in flight at all (just loaded / just
@@ -2313,7 +2372,7 @@ if(TV){
       return true;
     }
     function djFinishFade(oldFrame, incFrame){
-      djFading = false; djPendingNextUntil = 0; djPendingEndAt = 0;
+      djFading = false; djFadeStartedAt = 0; djPendingNextUntil = 0; djPendingEndAt = 0;
       if(djNextTimer){ clearInterval(djNextTimer);
         djNextTimer = null; }
       ytFrame = incFrame; djFrame = oldFrame;
@@ -2387,7 +2446,8 @@ if(TV){
     }
     function djStartFade(ms, allowRecent, endAt){
       if(!djReadyToFade(allowRecent)) return false;
-      djFading = true; djWantPause = false;
+      djFading = true; djFadeStartedAt = Date.now();
+      djWantPause = false;
       /* The incoming song is taking over now: old comments go
          immediately, not at fade end. Its comments are
          prefetched, so they start at the swap. */
@@ -2423,7 +2483,8 @@ if(TV){
           stallSince = 0;
       function abortFade(){
         clearInterval(djFadeTimer); djFadeTimer = null;
-        djFading = false; djWantPause = true; djPrimed = false;
+        djFading = false; djFadeStartedAt = 0;
+        djWantPause = true; djPrimed = false;
         djBadVideoId = djVideoId;
         djState = -1; djStateAt = Date.now();
         djRecoverAt = Date.now(); djRecoverCount++;
@@ -2651,6 +2712,7 @@ if(TV){
         djRecoverPreload();
     }
     setInterval(function(){
+      if(djFadeStale()) djForceClearFade();
       djWatchPreload();
       if(!ytDj || !youtubeActive || !ytIsPlaylist() || djFading)
         return;
@@ -2768,6 +2830,11 @@ if(TV){
           if(ytFreshPending) ytMaybeFreshSkip();
           else { ytNoteRecent(ytVideoId); djCheckDedupe();
             if(ytCaptions) applyYtCaptions(true); }
+        }
+        if(info.playerState === 0 && !ytIsPlaylist() &&
+           ytQueue && (ytDuration <= 0 ||
+           ytCurrentTime >= ytDuration - 3)){
+          ytQueueResumeAdvance();
         }
         if(info.playerState === 0 && ytIsPlaylist() &&
            (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
@@ -3144,11 +3211,32 @@ if(TV){
               showRemoteStatus("リモコン受信: 次の動画へ");
             } else if(ytQueueAdvance()){
               showRemoteStatus("リモコン受信: 次の動画へ");
+            } else if(youtubeActive && ytFrame &&
+                      !ytIsPlaylist() && ytQueueResumeAdvance()){
+              /* Single video: nextVideo is a no-op there, so
+                 resume the kept music queue instead. */
+              showRemoteStatus("リモコン受信: 次の動画へ");
             } else if(youtubeActive && ytFrame){
               if(!ytReady) ytSend({event:"listening",
                 id:"ytFrame", channel:"widget"});
               nicoClear();
               ytCommand("nextVideo");
+              /* Verify it landed: a nextVideo sent before the
+                 player handshake finished (right after a
+                 version self-reload) is silently dropped and
+                 "next" looks dead. If the same video is still
+                 playing 5s later, reload the playlist embed
+                 (fresh-load selection picks another song). */
+              var nextFromId = ytVideoId, nextFromIdx = idx;
+              setTimeout(function(){
+                if(!youtubeActive || idx !== nextFromIdx ||
+                   djFading) return;
+                if(!nextFromId || ytVideoId !== nextFromId)
+                  return;
+                if(ytQueueAdvance() ||
+                   ytQueueResumeAdvance()) return;
+                if(ytIsPlaylist()) load(idx);
+              }, 5000);
               showRemoteStatus("リモコン受信: 次の動画へ");
             } else {
               showRemoteStatus(
@@ -3293,7 +3381,10 @@ if(TV){
            String(cmdObj.name || "") === ytQueue.name &&
            ytQueue.at && Date.now() - ytQueue.at < 10000)
           return;
-        ytQueueClear();
+        /* A single video (recommendation) keeps the queue so
+           "next" can resume it; a playlist/HLS pick replaces
+           it for real. */
+        if(!(cmdObj && cmdObj.t === "ytv")) ytQueueClear();
         var ci = -1;
         for(var k = 0; k < CHANNELS.length; k++)
           if(CHANNELS[k].id === "remote-custom") ci = k;
@@ -3453,7 +3544,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.30.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.30.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
