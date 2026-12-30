@@ -297,7 +297,7 @@
   body.tv .newsBubble .headline { font-size:21px; line-height:1.12;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
-  body.tv #graphRow { margin-left:1272px; margin-right:36px; grid-template-columns:1fr;
+  body.tv #graphRow { margin-left:1432px; margin-right:24px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:16px; height:100%; }
   body.tv .graphCard { padding:10px 20px; overflow:hidden; }
   body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
@@ -308,8 +308,18 @@
      video (video ends y805, screens end y940), so the weekly
      forecast still shows in rotation but no longer occupies
      the bottom band on every screen. */
-  body.tv #weekRow { position:absolute; left:36px; bottom:8px;
-    width:1232px; height:119px; margin:0; gap:10px; z-index:35; }
+  body.tv #weekRow { position:absolute; left:28px; bottom:-11px;
+    width:1392px; height:56px; margin:0; gap:8px; z-index:35; }
+  /* TV has no news page (2026-12-30, Tetsuki): news lives in
+     the bottom ticker; the right column is weekly weather /
+     graphs (rain radar in rain mode) and the video is bigger. */
+  body.tv #screenNews { display:none; }
+  body.tv #dot0 { display:none; }
+  body.tv .dayCard { flex-direction:row; gap:8px; padding:4px 8px; }
+  body.tv .dayCard .dow { font-size:19px; }
+  body.tv .dayCard .wicon { font-size:26px; }
+  body.tv .dayCard .wtemp { font-size:21px; }
+  body.tv .dayCard .wrain { font-size:17px; }
   body.tv .dayCard { padding:6px 4px; border-radius:18px; overflow:hidden; }
   body.tv .dayCard .dow { font-size:20px; line-height:1.1; }
   body.tv .dayCard .wicon { font-size:30px; line-height:1.08; }
@@ -349,7 +359,7 @@
      column (x 1284..1872) instead of covering the video.
      Column is 588px wide: radar 336px tall keeps the canvas
      aspect, warning card takes the remaining ~334px. */
-  body.tv #rainLayout { margin-left:1272px; margin-right:36px;
+  body.tv #rainLayout { margin-left:1432px; margin-right:24px;
     display:flex; flex-direction:column; gap:12px; height:100%; }
   body.tv #radarBigWrap { flex:none; height:336px; }
   body.tv #warnCard { flex:1; min-height:0; overflow:hidden;
@@ -362,8 +372,8 @@
   body.tv #tap { right:520px; top:auto; bottom:10px; font-size:16px;
     padding:5px 14px; }
   body.tv #voiceCredit { right:48px; bottom:6px; font-size:16px; line-height:1.2; }
-  body.tv #ytBox { left:36px; top:112px; width:1232px; height:693px; }
-  body.tv #ytBox video, body.tv #ytBox iframe { width:1232px; height:693px; }
+  body.tv #ytBox { left:28px; top:106px; width:1392px; height:783px; }
+  body.tv #ytBox video, body.tv #ytBox iframe { width:1392px; height:783px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -627,7 +637,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.21.1</div>
+  <div id="patchMark">Version 1.22.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -642,7 +652,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230ai";
+var PAGE_VERSION = "20261230aj";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -2394,7 +2404,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.21.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.22.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -14440,6 +14450,9 @@ var screenShown = false, rotateSeq = 0;
 var TITLES = ["ニュース","週間と気温","⚠ 雨が近づいています"];
 var SCREEN_IDS = ["screenNews","screenWeek","screenRain"];
 function showScreen(idx, fromRight){
+  /* TV: no news page (2026-12-30); any request for it lands
+     on the weekly weather screen instead. Phone unchanged. */
+  if(TV && idx===0) idx = 1;
   /* Same screen again: do not restart news rotation or
      re-trigger transitions (timer/mode races could call
      this redundantly and make the display flicker). */
@@ -14470,17 +14483,23 @@ function scheduleRotate(){
   clearTimeout(rotateTimer);
   var seq = ++rotateSeq;
   if(HOLD || FORCE_SCREEN) return;
+  /* TV normal state is the weekly screen, static: no rotation
+     timer at all. Rain mode cycles week <-> radar (30s each). */
+  if(TV && !rainMode && curScreen!==2) return;
   var ms = (curScreen===2 && testInterrupt) ? INTERRUPT_MS
+         : (TV && curScreen===1) ? 30000
                                              : SCREEN_MS[curScreen];
   rotateTimer = setTimeout(function(){
     if(seq !== rotateSeq) return; /* superseded schedule */
     if(curScreen===2 && testInterrupt){
       testInterrupt = false;
-      showScreen(rainMode ? 0 : resumeScreen, false);
+      showScreen(TV ? 1 : (rainMode ? 0 : resumeScreen), false);
+    } else if(TV && rainMode){
+      showScreen(curScreen===2 ? 1 : 2, true);
     } else if(rainMode){
       showScreen((curScreen+1)%3, true);
     } else if(curScreen===2){
-      showScreen(0, false);
+      showScreen(TV ? 1 : 0, false);
     } else {
       showScreen(curScreen===0 ? 1 : 0, curScreen===0);
     }
@@ -14518,7 +14537,7 @@ function updateRainMode(){
       /* rain stopped: back to normal 2-screen cycle. If the
          radar screen is not showing, keep the current screen
          and its running timer untouched (no truncation). */
-      if(curScreen===2){ showScreen(0, false); scheduleRotate(); }
+      if(curScreen===2){ showScreen(TV ? 1 : 0, false); scheduleRotate(); }
     }, RAIN_EXIT_HOLD_MS);
   }
 }
@@ -14914,7 +14933,7 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
 applyPeriod(); tickClock();
 if(FORCE_SCREEN==="week") showScreen(1, true);
 else if(FORCE_SCREEN==="rain") showScreen(2, true);
-else showScreen(0, true);
+else showScreen(TV ? 1 : 0, true);
 fetchWeather(); fetchRadar(); fetchNews(); drawRadar();
 scheduleRotate();
 setInterval(tickClock, 1000);
