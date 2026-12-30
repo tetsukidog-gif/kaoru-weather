@@ -446,12 +446,18 @@
     font-size:30px; font-weight:700; letter-spacing:2px;
     pointer-events:none; }
   #nicoLayer { position:absolute; inset:0; z-index:2;
-    overflow:hidden; pointer-events:none; }
+    overflow:hidden; pointer-events:none;
+    contain:layout paint; }
+  /* Light shadow only (2026-12-31 report: flow stutters):
+     five shadow layers incl. a blur made every comment a
+     big expensive raster over the video. Two hard shadows
+     keep the nico outline. No will-change: a permanent
+     layer per comment hurt compositing more than it helped;
+     the transform animation promotes it while it flows. */
   .nicoComment { position:absolute; left:0; white-space:nowrap;
     font-size:40px; font-weight:700; color:#fff;
-    text-shadow:2px 2px 0 #000, -2px 2px 0 #000,
-      2px -2px 0 #000, -2px -2px 0 #000, 0 2px 6px #000;
-    pointer-events:none; will-change:transform; }
+    text-shadow:2px 2px 0 #000, -1px -1px 0 #000;
+    pointer-events:none; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
   #voiceCredit { position:absolute; right:72px; bottom:6px; z-index:70;
@@ -675,7 +681,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.23.5</div>
+  <div id="patchMark">Version 1.23.6</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -690,7 +696,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231h";
+var PAGE_VERSION = "20261231i";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1313,7 +1319,15 @@ if(TV){
        transform, not left:100%. With left:100% the anchor
        moved right whenever the video box width changed
        just after spawn (song switch / layout settling),
-       dragging the entering comment back with it. */
+       dragging the entering comment back with it.
+       Smoothness (2026-12-31 report: flow stutters at
+       times): comment width is measured on a canvas, not
+       by appending the element and reading offsetWidth -
+       that forced a synchronous layout of the whole page
+       at every spawn, hitching the comments already
+       flowing. Movement uses translate3d so it stays on
+       the compositor, and spawn pace eases off when many
+       comments are already on screen. */
     var ytComments = false;
     try{ ytComments =
       localStorage.getItem("kaoruYtComments") === "1"; }catch(e){}
@@ -1321,7 +1335,7 @@ if(TV){
     var nicoBadgeEl = yt.querySelector("#nicoBadge");
     var nicoQueue = [], nicoTimer = null, nicoForId = "",
         nicoLaneAt = [], nicoLanePrev = [], nicoCache = {},
-        nicoLoading = {}, nicoGen = 0;
+        nicoLoading = {}, nicoGen = 0, nicoMeasureCtx = null;
     function updateNicoBadge(){
       if(nicoBadgeEl)
         nicoBadgeEl.style.display =
@@ -1369,7 +1383,7 @@ if(TV){
       if(nicoForId && ytVideoId && nicoForId !== ytVideoId){
         nicoClear(); return;
       }
-      if(nicoLayerEl.childElementCount >= 24) return;
+      if(nicoLayerEl.childElementCount >= 18) return;
       var laneH = 56;
       var lanes = Math.max(3, Math.min(10,
         Math.floor((nicoLayerEl.clientHeight || 560) / laneH)));
@@ -1390,21 +1404,22 @@ if(TV){
         font = nicoPick([30, 32, 34, 36, 40]);
         speed = 148 + Math.random() * 62;
       }
-      var el = document.createElement("div");
-      el.className = "nicoComment";
-      el.textContent = text;
-      el.style.fontSize = font + "px";
-      el.style.lineHeight = "1";
-      el.style.fontWeight = Math.random() < 0.3 ? "900" : "700";
-      var cr = Math.random();
-      el.style.color = cr < 0.68 ? "#fff" :
-        cr < 0.76 ? "#ffe66d" :
-        cr < 0.84 ? "#8be9fd" :
-        cr < 0.92 ? "#ffb3d9" : "#b6ffb3";
-      el.style.opacity = (0.88 + Math.random() * 0.12).toFixed(2);
-      el.style.visibility = "hidden";
-      nicoLayerEl.appendChild(el);
-      var w = el.offsetWidth;
+      var weight = Math.random() < 0.3 ? "900" : "700";
+      /* Measure on canvas: no DOM append, no forced layout. */
+      if(!nicoMeasureCtx){
+        try{ nicoMeasureCtx =
+          document.createElement("canvas").getContext("2d"); }
+        catch(e){}
+      }
+      var w;
+      if(nicoMeasureCtx){
+        nicoMeasureCtx.font = weight + " " + font + "px " +
+          "\"Noto Sans CJK JP\",\"Hiragino Kaku Gothic ProN\"," +
+          "\"Yu Gothic\",sans-serif";
+        w = Math.ceil(nicoMeasureCtx.measureText(text).width) + 8;
+      }else{
+        w = Math.ceil(text.length * font * 1.02) + 8;
+      }
       /* A lane is free only when this comment, at ITS speed,
          cannot touch the previous one: the previous tail
          must be fully inside with a gap, and even a faster
@@ -1423,7 +1438,7 @@ if(TV){
         }
         if(now >= freeAt) free.push({lane:i, freeAt:freeAt});
       }
-      if(!free.length){ el.remove(); return; }
+      if(!free.length) return;
       /* Random among the longest-idle lanes: spread over the
          whole height, but not in a predictable rotation. */
       free.sort(function(a, b){ return a.freeAt - b.freeAt; });
@@ -1431,21 +1446,36 @@ if(TV){
         Math.min(3, free.length))].lane;
       var slack = Math.max(0, (laneH - font) / 2 - 2);
       var jitter = Math.round((Math.random() * 2 - 1) * slack);
+      var el = document.createElement("div");
+      el.className = "nicoComment";
+      el.textContent = text;
+      el.style.fontSize = font + "px";
+      el.style.lineHeight = "1";
+      el.style.fontWeight = weight;
+      var cr = Math.random();
+      el.style.color = cr < 0.68 ? "#fff" :
+        cr < 0.76 ? "#ffe66d" :
+        cr < 0.84 ? "#8be9fd" :
+        cr < 0.92 ? "#ffb3d9" : "#b6ffb3";
+      el.style.opacity = (0.9 + Math.random() * 0.1).toFixed(2);
       el.style.top = (6 + lane * laneH +
         Math.round((laneH - font) / 2) + jitter) + "px";
+      el.style.visibility = "hidden";
+      nicoLayerEl.appendChild(el);
       /* Fixed-pixel start just off the right edge, set
          before the element becomes visible, so the first
          painted frame is already at the start position and
          later box-width changes cannot pull it back. */
       var startX = W + 20, endX = -(w + 40);
-      el.style.transform = "translateX(" + startX + "px)";
+      el.style.transform =
+        "translate3d(" + startX + "px,0,0)";
       el.style.visibility = "";
       var dist = startX - endX;
       nicoLanePrev[lane] = {t0:now, w:w, v:speed};
       nicoLaneAt[lane] = now + (w + gap + 20) / speed * 1000;
       var anim = el.animate(
-        [{transform:"translateX(" + startX + "px)"},
-         {transform:"translateX(" + endX + "px)"}],
+        [{transform:"translate3d(" + startX + "px,0,0)"},
+         {transform:"translate3d(" + endX + "px,0,0)"}],
         {duration:dist / speed * 1000, easing:"linear",
          fill:"both"});
       anim.onfinish = function(){ el.remove(); };
@@ -1458,6 +1488,8 @@ if(TV){
         r < 0.14 ? 180 + Math.random() * 220 :
         r < 0.30 ? 1400 + Math.random() * 1100 :
         450 + Math.random() * 700;
+      if(nicoLayerEl && nicoLayerEl.childElementCount >= 12)
+        delay *= 1.9;
       nicoTimer = setTimeout(function(){
         nicoTimer = null;
         nicoSpawn();
@@ -2788,7 +2820,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.23.5 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.23.6 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
