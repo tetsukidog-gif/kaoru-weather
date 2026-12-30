@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.19.0</div>
+  <div id="patchMark">Version 1.19.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230w";
+var PAGE_VERSION = "20261230x";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1694,7 +1694,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.19.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.19.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12196,7 +12196,13 @@ var ANNOUNCE_RATE = 1.15; /* 声かけ・カウントダウン共通の早口再
 /* ゆうりへのメッセージ音量は従来の4分の1 (2026-12-29):
    声かけ 0.85->0.2125、カウントダウン 0.9->0.225。
    雨1時間前の大音量アラートは別 (volume 1.0)。 */
-var CHIME_VOLUME = 0.16, COUNTDOWN_VOLUME = 0.17; /* さらに半分 (2026-12-29 ささやき音大きい) */
+var CHIME_VOLUME = 0.16, COUNTDOWN_VOLUME = 0.17;
+/* TV boost (2026-12-30, Tetsuki "sasayaki kikoenai / ookiku
+   shite ii"): the whisper levels were set for the phone next
+   to Yuuri; on the TV across the room they were inaudible.
+   Phone keeps the quiet levels. */
+function chimeVolume(){ return TV ? 0.9 : CHIME_VOLUME; }
+function countdownVolume(){ return TV ? 0.95 : COUNTDOWN_VOLUME; } /* さらに半分 (2026-12-29 ささやき音大きい) */
 /* TV video sound: muted autoplay; a click turns it on at 0.5.
    While an announcement plays, duck it to 0.08 so the voice
    stays clear, then restore. Phone mode has no video. */
@@ -12251,7 +12257,7 @@ function speakCountdownFallback(c){
     speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(c.speech);
     u.voice = jaVoice; u.lang = jaVoice.lang || "ja-JP";
-    u.rate = 0.98 * ANNOUNCE_RATE; u.pitch = 1.05; u.volume = COUNTDOWN_VOLUME;
+    u.rate = 0.98 * ANNOUNCE_RATE; u.pitch = 1.05; u.volume = countdownVolume();
     duckTvVideo(true);
     u.onend = function(){ duckTvVideo(false); };
     u.onerror = function(){ duckTvVideo(false); };
@@ -12273,7 +12279,7 @@ function speakCountdown(){
     try{
       countdownAudio = new Audio(COUNTDOWN_SRCS[pieces[idx++]]);
       countdownAudio.playbackRate = ANNOUNCE_RATE;
-      countdownAudio.volume = COUNTDOWN_VOLUME;
+      countdownAudio.volume = countdownVolume();
       countdownAudio.addEventListener("ended", next);
       countdownAudio.addEventListener("error", function(){ speakCountdownFallback(c); });
       var p = countdownAudio.play();
@@ -12291,7 +12297,7 @@ function playChime(){
       chimeAudio = new Audio(src);
       chimeAudio.preload = "auto";
       chimeAudio.playbackRate = ANNOUNCE_RATE;
-      chimeAudio.volume = CHIME_VOLUME;
+      chimeAudio.volume = chimeVolume();
       /* mp3のあとにカウントダウンを続けて読む */
       chimeAudio.addEventListener("ended", function(){
         if(chimeSpeakPending){ chimeSpeakPending = false; speakCountdown(); }
@@ -12303,14 +12309,25 @@ function playChime(){
     }
     chimeSpeakPending = true;
     duckTvVideo(true);
-    chimeAudio.volume = CHIME_VOLUME;
+    chimeAudio.volume = chimeVolume();
     chimeAudio.playbackRate = ANNOUNCE_RATE;
     chimeAudio.pause();
     chimeAudio.currentTime = 0;
     var p = chimeAudio.play();
     if(p && p.then) p.then(function(){
-      audioUnlocked = true; updateTapHint();
+      audioUnlocked = true; playChime._tries = 0; updateTapHint();
     }).catch(function(){
+      /* Autoplay may unlock a moment later (shell click /
+         engagement); retry a few times before giving up so a
+         requested announcement is not silently lost. */
+      var tries = (playChime._tries || 0) + 1;
+      playChime._tries = tries;
+      if(tries <= 4){
+        tryAutoUnlockAudio();
+        setTimeout(playChime, 3000);
+        return;
+      }
+      playChime._tries = 0;
       chimeSpeakPending = false; duckTvVideo(false);
       if(!audioUnlocked) updateTapHint(true);
     });
