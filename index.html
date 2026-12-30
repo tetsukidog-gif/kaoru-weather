@@ -325,7 +325,7 @@
     padding:5px 14px; }
   body.tv #voiceCredit { right:48px; bottom:6px; font-size:16px; line-height:1.2; }
   body.tv #ytBox { left:36px; top:112px; width:1240px; height:694px; }
-  body.tv #ytBox video { width:1240px; height:694px; }
+  body.tv #ytBox video, body.tv #ytBox iframe { width:1240px; height:694px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -338,7 +338,7 @@
     height:702px; z-index:55; border-radius:16px; overflow:hidden;
     border:3px solid rgba(255,255,255,.3);
     box-shadow:0 12px 40px rgba(0,0,0,.55); background:#000; }
-  #ytBox video { display:block; width:1268px; height:702px; border:0;
+  #ytBox video, #ytBox iframe { display:block; width:1268px; height:702px; border:0;
     pointer-events:none; background:#000; object-fit:cover; }
   /* transparent shield: clicks land on the page (fullscreen + audio
      unlock for the whole page), never on the YouTube player, so the
@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.10.5</div>
+  <div id="patchMark">Version 1.11.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230d";
+var PAGE_VERSION = "20261230e";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -719,13 +719,37 @@ if(TV){
          reached after both NHK endpoints fail, and the retry
          cycle returns to NHK. Japanese, live, always changing. */
       {id:"weathernews", name:"ウェザーニュースLiVE（予備）",
-       src:"https://rch01e-alive-hls.akamaized.net/38fb45b25cdb05a1/out/v1/4e907bfabc684a1dae10df8431a84d21/index.m3u8"}
+       src:"https://rch01e-alive-hls.akamaized.net/38fb45b25cdb05a1/out/v1/4e907bfabc684a1dae10df8431a84d21/index.m3u8"},
+      /* YouTube test channel (2026-12-30, Tetsuki "yatte"):
+         Kumagoro DIY uploads playlist (UU = uploads of
+         UCsOQ8NbS2hCLNb2j6YYJRwA). iframe with fs=0, no
+         allowfullscreen and no fullscreen in allow, so the
+         player cannot request fullscreen; tab-cast remoting
+         is countered on the cast side by unchecking
+         "Optimize fullscreen videos". Pinned via config
+         only -- never reached by auto-rotate or HLS retry. */
+      /* NOW ROCK via Rakuten R Channel / Lightning (chosen
+         2026-12-30): HLS 200, CORS *, up to 1920x1080,
+         AAC stereo, mean -15.2dB measured same day;
+         frame checked ("The ROCK" logo). Ads may appear. */
+      {id:"now-rock", name:"NOW ROCK",
+       src:"https://lightning-now90s-rakuten.amagi.tv/playlist.m3u8"},
+      {id:"youtube-kuma", name:"熊五郎お兄さんのDIY", type:"youtube",
+       src:"https://www.youtube.com/embed?listType=playlist&list=UUsOQ8NbS2hCLNb2j6YYJRwA&autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"}
     ];
     var ROTATE_MS = 12*60000;
     var idx = 0, pinned = null, hls = null, hlsReady = false;
     var lastProgressAt = Date.now(), lastTime = 0, failures = 0;
     var loadStartedAt = 0, retryTimer = null, statusEl =
       yt.querySelector("#ytStatus");
+    var ytFrame = null, youtubeActive = false;
+    function nextHlsIdx(i){
+      for(var k = 1; k <= CHANNELS.length; k++){
+        var j = (i + k) % CHANNELS.length;
+        if(CHANNELS[j].type !== "youtube") return j;
+      }
+      return i;
+    }
     function setStatus(t){ if(statusEl) statusEl.textContent = t; }
     /* Tapless sound, maximum effort (2026-12-29): Tetsuki
        does not want to tap for sound. Chrome/Brave only allow
@@ -763,7 +787,7 @@ if(TV){
       return null; /* unknown: worth one careful try */
     }
     function tryUnmute(force){
-      if(soundOn || !v.muted || v.paused || v.readyState < 3) return;
+      if(youtubeActive || soundOn || !v.muted || v.paused || v.readyState < 3) return;
       if(!force && autoplayAllowed() === false) return;
       v.volume = 0.5; v.muted = false;
       setTimeout(function(){
@@ -786,6 +810,7 @@ if(TV){
       }, 5000);
     }
     function play(){
+      if(youtubeActive) return;
       if(!v.paused && v.muted && !soundOn){ tryUnmute(false); return; }
       if(!v.paused && !v.muted){ markSoundOn(); return; }
       v.volume = 0.5; v.muted = false;
@@ -801,7 +826,19 @@ if(TV){
     }
     addEventListener("message", function(e){
       if(e.origin === location.origin &&
-         e.data === "kaoru-sound-on") tryUnmute(true);
+         e.data === "kaoru-sound-on"){
+        tryUnmute(true);
+        if(youtubeActive && ytFrame && ytFrame.contentWindow){
+          try{
+            ytFrame.contentWindow.postMessage(JSON.stringify(
+              {event:"command", func:"unMute", args:[]}),
+              "https://www.youtube.com");
+            ytFrame.contentWindow.postMessage(JSON.stringify(
+              {event:"command", func:"setVolume", args:[50]}),
+              "https://www.youtube.com");
+          }catch(err){}
+        }
+      }
     });
     document.addEventListener("visibilitychange", function(){
       if(document.visibilityState === "visible") tryUnmute(false);
@@ -810,6 +847,31 @@ if(TV){
       idx = ((i % CHANNELS.length) + CHANNELS.length) % CHANNELS.length;
       var ch = CHANNELS[idx];
       v.title = ch.name;
+      if(ch.type === "youtube"){
+        youtubeActive = true;
+        if(retryTimer){ clearTimeout(retryTimer); retryTimer = null; }
+        if(hls){ try{ hls.destroy(); }catch(e){} hls = null; }
+        try{ v.pause(); v.removeAttribute("src"); v.load(); }catch(e){}
+        v.style.display = "none";
+        if(!ytFrame){
+          ytFrame = document.createElement("iframe");
+          ytFrame.id = "ytFrame";
+          ytFrame.title = ch.name;
+          ytFrame.setAttribute("allow",
+            "autoplay; encrypted-media; picture-in-picture");
+          ytFrame.setAttribute("referrerpolicy",
+            "strict-origin-when-cross-origin");
+          yt.insertBefore(ytFrame, statusEl);
+        }
+        ytFrame.style.display = "block";
+        if(ytFrame.src !== ch.src) ytFrame.src = ch.src;
+        loadStartedAt = Date.now(); lastProgressAt = Date.now();
+        setStatus("");
+        return;
+      }
+      youtubeActive = false;
+      if(ytFrame){ ytFrame.removeAttribute("src"); ytFrame.style.display = "none"; }
+      v.style.display = "";
       loadStartedAt = Date.now();
       lastProgressAt = Date.now(); lastTime = 0;
       setStatus("映像を読み込み中…");
@@ -868,7 +930,7 @@ if(TV){
         retryTimer = null;
         /* Same channel twice first (a playing stream that
            hiccuped), only then fall through to the next. */
-        load(failures <= 2 ? idx : idx + 1);
+        load(failures <= 2 ? idx : nextHlsIdx(idx));
       }, wait);
     }
     function nextChannel(){ scheduleRetry(); }
@@ -884,16 +946,16 @@ if(TV){
        fire it and, with one channel, it reload-looped. hls.js
        fatal errors and the watchdog below cover real stalls. */
     setInterval(function(){
-      if(retryTimer) return;
+      if(retryTimer || youtubeActive) return;
       if(Date.now() - loadStartedAt < 30000) return;
       if(Date.now() - lastProgressAt > 35000 &&
          !(v.readyState >= 3 && !v.paused)) scheduleRetry();
     }, 5000);
     /* auto-rotate unless pinned by config (skip with 1 channel) */
     setInterval(function(){
-      if(!pinned && CHANNELS.length > 1) load(idx + 1);
+      if(!pinned && CHANNELS.length > 1) load(nextHlsIdx(idx));
     }, ROTATE_MS);
-    /* config poll: {"channel":"auto"|"mbs"|"fnn"|"nhk-premium"} */
+    /* config poll: {"channel":"auto"|"mbs"|"fnn"|"nhk-premium"|"now-rock"|"youtube-kuma"} */
     function pollConfig(){
       var cm = location.pathname.match(/^(.*\/kaoru-weather)(\/|$)/);
       fetch((cm ? cm[1] + "/config.json" : "config.json") +
@@ -937,7 +999,7 @@ if(TV){
       if(statusEl && statusEl.textContent &&
          Date.now() - lastProgressAt > 8000){
         if(retryTimer){ clearTimeout(retryTimer); retryTimer = null; }
-        failures = 0; load(idx + 1);
+        failures = 0; load(nextHlsIdx(idx));
       }
     });
   })();
@@ -988,7 +1050,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.10.5 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.11.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
