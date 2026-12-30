@@ -308,24 +308,37 @@
      video (video ends y805, screens end y940), so the weekly
      forecast still shows in rotation but no longer occupies
      the bottom band on every screen. */
+  /* Weekly row also on the rain radar screen (2026-12-30,
+     Tetsuki: "amegumo radar ni mo shuukan tenki"). Same compact
+     7-card row under the warning card; phone rain screen keeps
+     the big radar + warning only. */
+  #weekRowRain { display:none; }
+  body.tv #weekRow, body.tv #weekRowRain { display:grid;
+    grid-template-columns:repeat(7,1fr); gap:5px; }
   body.tv #weekRow { position:absolute; left:1488px; bottom:8px;
-    width:396px; height:186px; margin:0; gap:6px; z-index:35; }
+    width:396px; height:168px; margin:0; z-index:35; }
+  body.tv #weekRowRain { flex:none; width:100%; height:168px; }
   /* TV has no news page (2026-12-30, Tetsuki): news lives in
      the bottom ticker; the right column is weekly weather /
      graphs (rain radar in rain mode) and the video is bigger. */
   body.tv #screenNews { display:none; }
   body.tv #dot0 { display:none; }
-  body.tv .dayCard { flex-direction:column; gap:2px; padding:8px 2px; }
-  body.tv .dayCard .dow { font-size:19px; }
-  body.tv .dayCard .wicon { font-size:26px; }
-  body.tv .dayCard .wtemp { font-size:21px; }
-  body.tv .dayCard .wrain { font-size:17px; }
-  body.tv .dayCard { padding:6px 4px; border-radius:18px; overflow:hidden; }
-  body.tv .dayCard .dow { font-size:18px; line-height:1.1; white-space:nowrap; }
-  body.tv .dayCard .wicon { font-size:30px; line-height:1.15; }
+  /* Text-fit (2026-12-30, Tetsuki: "moji ga kireteru"): each
+     card is only ~52px wide in the 396px column, so the old
+     one-line "12°/3°" and "雨 100%" overflowed and clipped.
+     Stack hi/lo on two lines and drop the 雨 label on TV
+     (the % alone reads fine under the icon); every line then
+     fits the ~44px inner width even with negative temps. */
+  body.tv .dayCard { flex-direction:column; gap:1px; padding:6px 2px;
+    border-radius:18px; overflow:hidden; }
+  body.tv .dayCard .dow { font-size:17px; line-height:1.1; white-space:nowrap; }
+  body.tv .dayCard .wicon { font-size:28px; line-height:1.15; }
   body.tv .dayCard .wcond { display:none; } /* icon conveys it at this size */
-  body.tv .dayCard .wtemp { font-size:18px; line-height:1.15; white-space:nowrap; }
+  body.tv .dayCard .wtemp { display:flex; flex-direction:column;
+    font-size:18px; line-height:1.12; white-space:nowrap; }
+  body.tv .dayCard .wtemp .wsep { display:none; }
   body.tv .dayCard .wrain { font-size:15px; line-height:1.15; white-space:nowrap; }
+  body.tv .dayCard .wrain .wrainLabel { display:none; }
   /* News ticker along the bottom (TV only, 1.21.0): headlines
      from every category scroll right-to-left; the track holds
      the list twice and animates -50% for a seamless loop.
@@ -361,12 +374,15 @@
      aspect, warning card takes the remaining ~334px. */
   body.tv #rainLayout { margin-left:1476px; margin-right:24px;
     display:flex; flex-direction:column; gap:12px; height:100%; }
-  body.tv #radarBigWrap { flex:none; height:336px; }
+  /* Radar 250 + warning (flex) + weekly 168 + gaps fits the
+     824px column; radar aspect 396/250 is also closer to the
+     1520x868 canvas than the old 336px height was. */
+  body.tv #radarBigWrap { flex:none; height:250px; }
   body.tv #warnCard { flex:1; min-height:0; overflow:hidden;
-    padding:22px 28px; }
-  body.tv #warnHead { font-size:38px; margin-bottom:14px; }
-  body.tv #warnBody { font-size:30px; line-height:1.5; }
-  body.tv #warnSub { font-size:26px; line-height:1.5; margin-top:16px; }
+    padding:18px 24px; }
+  body.tv #warnHead { font-size:34px; margin-bottom:10px; }
+  body.tv #warnBody { font-size:27px; line-height:1.45; }
+  body.tv #warnSub { font-size:23px; line-height:1.45; margin-top:12px; }
   body.tv #dots { width:1920px; bottom:10px; }
   body.tv #updated { left:36px; top:auto; bottom:10px; font-size:18px; line-height:1.2; }
   body.tv #tap { right:520px; top:auto; bottom:10px; font-size:16px;
@@ -624,6 +640,7 @@
           <div id="warnBody">洗濯物を取り込んでね<br>傘を忘れずに</div>
           <div id="warnSub"></div>
         </div>
+        <div id="weekRowRain"></div>
       </div>
     </section>
   </div>
@@ -637,7 +654,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.22.1</div>
+  <div id="patchMark">Version 1.22.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -652,7 +669,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230ak";
+var PAGE_VERSION = "20261230al";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -2404,7 +2421,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.22.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.22.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -13206,10 +13223,14 @@ function renderWeek(daily){
       '<div class="wicon" style="color:'+g[1]+'">'+g[0]+'</div>'+
       '<div class="wcond">'+esc(ci[0])+'</div>'+
       '<div class="wtemp"><span class="hi">'+Math.round(daily.temperature_2m_max[i])+
-        '°</span>/<span class="lo">'+Math.round(daily.temperature_2m_min[i])+'°</span></div>'+
-      '<div class="wrain">雨 '+(prob==null?"--":prob)+'%</div></div>';
+        '°</span><span class="wsep">/</span><span class="lo">'+
+        Math.round(daily.temperature_2m_min[i])+'°</span></div>'+
+      '<div class="wrain"><span class="wrainLabel">雨 </span>'+
+        (prob==null?"--":prob)+'%</div></div>';
   }
   $("weekRow").innerHTML = html;
+  var rainRow = $("weekRowRain");
+  if(rainRow) rainRow.innerHTML = html;
 }
 function windowHourly(hourly){
   /* 24h window starting 3 hours before the current hour
@@ -13505,6 +13526,7 @@ function fetchWeather(){
    While building, rain-only pixels near the centre (Fukuyama)
    are sampled for the rain-approach judgement. */
 var RZ = 8, RPW = 1520, RPH = 868;
+var lastRadarFetchAt = 0;
 function tileXY(lat, lon, z){
   var n = Math.pow(2,z);
   var x = (lon+180)/360*n;
@@ -13531,6 +13553,7 @@ function fmtTS(d){
          p(d.getUTCHours())+p(d.getUTCMinutes())+p(d.getUTCSeconds());
 }
 function fetchRadar(){
+  lastRadarFetchAt = Date.now();
   if(DUMMY){ drawRadar(); return; }
   var n1P = fetch("https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json")
     .then(function(r){ return r.json(); });
@@ -14939,7 +14962,16 @@ scheduleRotate();
 setInterval(tickClock, 1000);
 setInterval(applyPeriod, 60000);
 setInterval(fetchWeather, 10*60000);
-setInterval(fetchRadar, 5*60000);
+/* Radar refresh (2026-12-30, Tetsuki): every 15 min only
+   while it is raining / rain mode; outside rain mode just an
+   hourly check so rain onset is still detected (forecast
+   judgement from the 10-min weather fetch also enters rain
+   mode). Checked once a minute against the last fetch. */
+setInterval(function(){
+  var elapsed = Date.now() - lastRadarFetchAt;
+  if(rainMode ? elapsed >= 15*60000 : elapsed >= 60*60000)
+    fetchRadar();
+}, 60000);
 setInterval(fetchNews, 5*60000);
 setInterval(function(){ /* redraw graphs: window starts 3h ago */
   if(curScreen !== 1) return; /* hidden screen: skip canvas work */
