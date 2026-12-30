@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.11.1</div>
+  <div id="patchMark">Version 1.12.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230f";
+var PAGE_VERSION = "20261230g";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -751,6 +751,11 @@ if(TV){
          frame checked ("The ROCK" logo). Ads may appear. */
       {id:"now-rock", name:"NOW ROCK",
        src:"https://lightning-now90s-rakuten.amagi.tv/playlist.m3u8"},
+      /* TOKYO MX via Rakuten R Channel (chosen 2026-12-30):
+         HLS 200, CORS *, up to 1280x720, AAC stereo 48kHz
+         measured same day. Ads may appear. */
+      {id:"tokyo-mx", name:"TOKYO MX",
+       src:"https://rch01e-alive-hls.akamaized.net/38fb45b25cdb05a1/out/v1/972b41fe8a694e51a874f3693d55031f/index.m3u8"},
       {id:"youtube-kuma", name:"熊五郎お兄さんのDIY", type:"youtube",
        src:"https://www.youtube.com/embed?listType=playlist&list=UUsOQ8NbS2hCLNb2j6YYJRwA&autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"}
     ];
@@ -972,7 +977,7 @@ if(TV){
     setInterval(function(){
       if(!pinned && CHANNELS.length > 1) load(nextHlsIdx(idx));
     }, ROTATE_MS);
-    /* config poll: {"channel":"auto"|"mbs"|"fnn"|"nhk-premium"|"now-rock"|"youtube-kuma"} */
+    /* config poll: {"channel":"auto"|"mbs"|"fnn"|"nhk-premium"|"now-rock"|"tokyo-mx"|"youtube-kuma"} */
     function pollConfig(){
       var cm = location.pathname.match(/^(.*\/kaoru-weather)(\/|$)/);
       fetch((cm ? cm[1] + "/config.json" : "config.json") +
@@ -1067,7 +1072,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.11.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.12.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
