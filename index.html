@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.23.8</div>
+  <div id="patchMark">Version 1.23.9</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231k";
+var PAGE_VERSION = "20261231l";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1468,7 +1468,15 @@ if(TV){
        at every spawn, hitching the comments already
        flowing. Movement uses translate3d so it stays on
        the compositor, and spawn pace eases off when many
-       comments are already on screen. */
+       comments are already on screen.
+       Loop fix (2026-12-31 report: comments loop): spawned
+       comments were pushed back onto the queue tail, so the
+       same first page repeated forever. Now a comment is
+       used once; the pool is refilled from the next comments
+       page (Invidious continuation, deduped against every
+       comment already shown for this video, then sort_by=new
+       once top is exhausted). When truly exhausted the flow
+       stops instead of repeating. */
     var ytComments = false;
     try{ ytComments =
       localStorage.getItem("kaoruYtComments") === "1"; }catch(e){}
@@ -1476,7 +1484,9 @@ if(TV){
     var nicoBadgeEl = yt.querySelector("#nicoBadge");
     var nicoQueue = [], nicoTimer = null, nicoForId = "",
         nicoLaneAt = [], nicoLanePrev = [], nicoCache = {},
-        nicoLoading = {}, nicoGen = 0, nicoMeasureCtx = null;
+        nicoLoading = {}, nicoGen = 0, nicoMeasureCtx = null,
+        nicoCont = {}, nicoSeen = {}, nicoSort = {},
+        nicoMoreLoading = {}, nicoEmptyPages = {};
     function updateNicoBadge(){
       if(nicoBadgeEl)
         nicoBadgeEl.style.display =
@@ -1529,8 +1539,7 @@ if(TV){
       var lanes = Math.max(3, Math.min(10,
         Math.floor((nicoLayerEl.clientHeight || 560) / laneH)));
       var W = nicoLayerEl.clientWidth || 1200;
-      var text = nicoQueue.shift();
-      nicoQueue.push(text);
+      var text = nicoQueue[0];
       /* Per-comment character (2026-12-31: uniform flow is
          boring). Short comments may be big and quick, long
          ones smaller and slower so they stay readable. */
@@ -1580,6 +1589,8 @@ if(TV){
         if(now >= freeAt) free.push({lane:i, freeAt:freeAt});
       }
       if(!free.length) return;
+      nicoQueue.shift();
+      nicoEnsurePool();
       /* Random among the longest-idle lanes: spread over the
          whole height, but not in a predictable rotation. */
       free.sort(function(a, b){ return a.freeAt - b.freeAt; });
@@ -1633,8 +1644,12 @@ if(TV){
         delay *= 1.9;
       nicoTimer = setTimeout(function(){
         nicoTimer = null;
+        nicoEnsurePool();
         nicoSpawn();
-        if(ytComments && nicoQueue.length) nicoSchedule();
+        if(ytComments && (nicoQueue.length ||
+           (nicoForId && (nicoMoreLoading[nicoForId] ||
+            nicoCont[nicoForId] ||
+            nicoSort[nicoForId] !== "new")))) nicoSchedule();
       }, delay);
     }
     function nicoStart(list, vid){
@@ -1656,6 +1671,52 @@ if(TV){
         at += 220 + Math.random() * 380;
       }
       nicoSchedule();
+      nicoEnsurePool();
+    }
+    /* Refill the pool from further comment pages before it
+       runs dry, so flow never has to repeat a comment. */
+    function nicoEnsurePool(){
+      var vid = nicoForId;
+      if(!ytComments || !vid || nicoQueue.length >= 50) return;
+      nicoLoadMore(vid);
+    }
+    function nicoLoadMore(vid){
+      if(nicoMoreLoading[vid] || nicoLoading[vid]) return;
+      var cont = nicoCont[vid] || "";
+      var sort = nicoSort[vid] || "top";
+      if(!cont){
+        if(sort === "new") return; /* exhausted: stop, no loop */
+        sort = "new"; nicoSort[vid] = sort;
+      }
+      nicoMoreLoading[vid] = 1;
+      nicoFetchPage(vid, cont, sort, function(list, contOut){
+        delete nicoMoreLoading[vid];
+        if(list === null){ nicoCont[vid] = "";
+          nicoSort[vid] = "new"; return; }
+        nicoCont[vid] = contOut || "";
+        var seen = nicoSeen[vid] || (nicoSeen[vid] = {});
+        var fresh = [];
+        (list || []).forEach(function(t){
+          if(seen[t]) return;
+          seen[t] = 1; fresh.push(t);
+        });
+        if(fresh.length){
+          nicoEmptyPages[vid] = 0;
+          for(var i = fresh.length - 1; i > 0; i--){
+            var j = Math.floor(Math.random() * (i + 1));
+            var t2 = fresh[i]; fresh[i] = fresh[j]; fresh[j] = t2;
+          }
+          if(nicoCache[vid])
+            nicoCache[vid] = nicoCache[vid].concat(fresh);
+          if(nicoForId === vid)
+            nicoQueue = nicoQueue.concat(fresh);
+        }else{
+          nicoEmptyPages[vid] = (nicoEmptyPages[vid] || 0) + 1;
+          if(nicoEmptyPages[vid] > 6){ nicoCont[vid] = "";
+            nicoSort[vid] = "new"; return; }
+        }
+        if(nicoForId === vid) nicoEnsurePool();
+      });
     }
     function nicoLoad(vid, done){
       if(Object.prototype.hasOwnProperty.call(nicoCache, vid)){
@@ -1663,11 +1724,25 @@ if(TV){
       }
       if(nicoLoading[vid]){ nicoLoading[vid].push(done); return; }
       nicoLoading[vid] = [done];
+      nicoFetchPage(vid, "", "top", function(list, contOut){
+        if(list){
+          nicoCache[vid] = list;
+          nicoCont[vid] = contOut || "";
+          nicoSort[vid] = "top";
+          var seen = nicoSeen[vid] || (nicoSeen[vid] = {});
+          list.forEach(function(t){ seen[t] = 1; });
+        }
+        var cbs = nicoLoading[vid] || [];
+        delete nicoLoading[vid];
+        cbs.forEach(function(cb){ cb(list); });
+      });
+    }
+    function nicoFetchPage(vid, cont, sort, done){
+      var q = "?sort_by=" + sort +
+        (cont ? "&continuation=" + encodeURIComponent(cont) : "");
       var apis = [
-        "https://yt.chocolatemoo53.com/api/v1/comments/" + vid +
-          "?sort_by=top",
-        "https://inv.nadeko.net/api/v1/comments/" + vid +
-          "?sort_by=top"];
+        "https://yt.chocolatemoo53.com/api/v1/comments/" + vid + q,
+        "https://inv.nadeko.net/api/v1/comments/" + vid + q];
       var urls = [];
       apis.forEach(function(api){
         urls.push("https://corsproxy.site/?" +
@@ -1682,13 +1757,10 @@ if(TV){
          one by one meant a slow first source delayed the flow
          by its whole hang time. First good answer wins. */
       var settled = false, failures = 0;
-      function finish(list){
+      function finish(list, contOut){
         if(settled) return;
         settled = true;
-        if(list) nicoCache[vid] = list;
-        var cbs = nicoLoading[vid] || [];
-        delete nicoLoading[vid];
-        cbs.forEach(function(cb){ cb(list); });
+        done(list, contOut || "");
       }
       urls.forEach(function(url){
         var ctrl = null, timer = null, opts =
@@ -1713,7 +1785,7 @@ if(TV){
               seen[t] = 1;
               if(nicoIsJapanese(t)) jp.push(t);
             });
-            finish(jp.slice(0, 60));
+            finish(jp, (j && j.continuation) || "");
           })
           .catch(function(){
             if(timer) clearTimeout(timer);
@@ -2962,7 +3034,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.23.8 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.23.9 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
