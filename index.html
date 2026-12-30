@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.17.0</div>
+  <div id="patchMark">Version 1.18.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230s";
+var PAGE_VERSION = "20261230u";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -923,6 +923,13 @@ if(TV){
        as a message). Unmute attempts are gated so a blocked
        attempt cannot pause the picture repeatedly. */
     var soundOn = false, unmuteTimer = null, unmuteTries = 0;
+    /* Sound was unlocked in an earlier session (kaoruTvSound):
+       the YouTube iframe starts muted (mute=1) every load, so
+       without this the remote switching to YouTube stayed
+       silent until a shell click that never reaches the inner
+       page (2026-12-30, Tetsuki "YouTube no oto ga denai"). */
+    var soundWanted = false;
+    try{ soundWanted = localStorage.getItem("kaoruTvSound") === "1"; }catch(e){}
     /* Per-channel gain via WebAudio (2026-12-30): element
        volume caps at 1.0, so quiet channels (TOKYO MX) get
        extra gain behind a DynamicsCompressor limiter.
@@ -983,12 +990,14 @@ if(TV){
        arrive later via shell click / engagement) */
     setInterval(function(){
       if(soundOn && !youtubeActive) ensureTvGain();
+      if(youtubeActive && !ytAudible && !ytBlocked &&
+         ytAttempts < 12) unmuteYouTube(false);
     }, 10000);
     document.addEventListener("click", function(){
       if(soundOn) ensureTvGain();
     });
     function markSoundOn(){
-      soundOn = true;
+      soundOn = true; soundWanted = true;
       try{ localStorage.setItem("kaoruTvSound","1"); }catch(e){}
       ensureTvGain();
       if(typeof enableTvVideoSound === "function") enableTvVideoSound();
@@ -1051,20 +1060,156 @@ if(TV){
       if(e.origin === location.origin &&
          e.data === "kaoru-sound-on"){
         tryUnmute(true);
-        if(youtubeActive && ytFrame && ytFrame.contentWindow){
-          try{
-            ytFrame.contentWindow.postMessage(JSON.stringify(
-              {event:"command", func:"unMute", args:[]}),
-              "https://www.youtube.com");
-            ytFrame.contentWindow.postMessage(JSON.stringify(
-              {event:"command", func:"setVolume", args:[50]}),
-              "https://www.youtube.com");
-          }catch(err){}
-        }
+        soundWanted = true;
+        unmuteYouTube(true);
       }
     });
     document.addEventListener("visibilitychange", function(){
-      if(document.visibilityState === "visible") tryUnmute(false);
+      if(document.visibilityState === "visible"){
+        tryUnmute(false);
+        if(youtubeActive && !ytAudible) unmuteYouTube(false);
+      }
+    });
+    /* YouTube iframe sound (2026-12-30 fix): the player is
+       loaded muted for autoplay. Unmuting needs the IFrame
+       API handshake ("listening" first, origin= in the embed
+       URL) -- a bare unMute postMessage was ignored, and it
+       was only ever sent on the shell click, which the inner
+       page never sees because the iframe covers the shell.
+       Now: retry after load while sound is wanted (stored
+       unlock / earlier gesture / HLS already audible), unmute
+       on any click or key on this page, and watch the
+       player's own state reports. If an unmute attempt makes
+       a playing video pause (autoplay policy), restore muted
+       playback at once and wait for a real click instead. */
+    var ytReady = false, ytAudible = false, ytBlocked = false,
+        ytWasPlaying = false, ytAttempts = 0, ytDucked = false,
+        ytTimers = [];
+    function ytVolume(){ return ytDucked ? 12 : 80; }
+    function ytSend(obj){
+      if(!ytFrame || !ytFrame.contentWindow) return;
+      try{ ytFrame.contentWindow.postMessage(JSON.stringify(obj),
+        "https://www.youtube.com"); }catch(e){}
+    }
+    function ytCommand(func, args){
+      ytSend({event:"command", func:func, args:args || []});
+    }
+    /* Remote next/shuffle (2026-12-30, Tetsuki "tsugi no
+       douga e / random"): Space remote sends
+       {"t":"cmd","cmd":"next"|"shuffle","on":bool,"n":ms}.
+       Shuffle state persists and is re-applied after every
+       YouTube playlist load / player ready, because a fresh
+       embed starts unshuffled. */
+    var ytShuffle = false, ytShuffleSent = false;
+    try{ ytShuffle =
+      localStorage.getItem("kaoruYtShuffle") === "1"; }catch(e){}
+    function applyYtShuffle(){
+      if(!youtubeActive || !ytFrame) return;
+      if(!ytReady)
+        ytSend({event:"listening", id:"ytFrame", channel:"widget"});
+      ytCommand("setShuffle", [ytShuffle]);
+      ytShuffleSent = true;
+    }
+    function ytIsPlaylist(){
+      var src = (CHANNELS[idx] && CHANNELS[idx].src) || "";
+      return src.indexOf("list=") >= 0;
+    }
+    function setYtAudible(on){
+      ytAudible = !!on;
+      try{ window.__kaoruYtAudible = ytAudible && youtubeActive; }catch(e){}
+      if(typeof updateTapHint === "function") updateTapHint();
+    }
+    function unmuteYouTube(force){
+      if(!youtubeActive || !ytFrame) return;
+      if(ytBlocked && !force) return;
+      if(!force && !soundWanted && !soundOn &&
+         !(navigator.userActivation &&
+           navigator.userActivation.hasBeenActive) &&
+         autoplayAllowed() !== true) return;
+      if(force){ ytBlocked = false; ytAttempts = 0; }
+      if(!ytReady)
+        ytSend({event:"listening", id:"ytFrame", channel:"widget"});
+      ytAttempts++;
+      ytCommand("unMute");
+      ytCommand("setVolume", [ytVolume()]);
+      if(force || ytReady) ytCommand("playVideo");
+    }
+    function scheduleYtUnmute(){
+      ytTimers.forEach(clearTimeout); ytTimers = [];
+      [800, 2000, 4000, 7000, 12000].forEach(function(ms){
+        ytTimers.push(setTimeout(function(){
+          if(youtubeActive && !ytAudible) unmuteYouTube(false);
+        }, ms));
+      });
+      /* If unmuting prevented the video from ever starting,
+         fall back to muted playback so the picture returns. */
+      ytTimers.push(setTimeout(function(){
+        if(youtubeActive && !ytWasPlaying && !ytAudible){
+          ytCommand("mute"); ytCommand("playVideo");
+        }
+      }, 16000));
+    }
+    addEventListener("message", function(e){
+      if(e.origin !== "https://www.youtube.com") return;
+      var d = e.data;
+      if(typeof d === "string"){ try{ d = JSON.parse(d); }catch(err){ return; } }
+      if(!d || typeof d !== "object") return;
+      if(d.event === "onReady"){
+        ytReady = true;
+        if(youtubeActive && ytShuffle) applyYtShuffle();
+        if(youtubeActive && !ytAudible) unmuteYouTube(false);
+        return;
+      }
+      if(d.event === "infoDelivery" && d.info){
+        var info = d.info;
+        if(info.playerState === 1){
+          ytWasPlaying = true;
+          if(ytShuffle && !ytShuffleSent) applyYtShuffle();
+        }
+        if(info.muted === false && (info.volume || 0) > 0){
+          if(!ytAudible){
+            soundWanted = true;
+            try{ localStorage.setItem("kaoruTvSound","1"); }catch(err){}
+          }
+          setYtAudible(true);
+        } else if(info.muted === true || info.volume === 0){
+          if(ytAudible) setYtAudible(false);
+        }
+        if(info.playerState === 2 && ytWasPlaying && !ytAudible &&
+           ytAttempts > 0 && !ytBlocked){
+          /* Paused right after an unmute attempt: policy
+             blocked audible playback. Restore the picture
+             muted and stop auto-retrying until a click. */
+          setTimeout(function(){
+            if(youtubeActive && !ytAudible && !ytBlocked){
+              ytBlocked = true;
+              ytCommand("mute"); ytCommand("playVideo");
+              if(typeof updateTapHint === "function")
+                updateTapHint(true);
+            }
+          }, 2500);
+        }
+      }
+    });
+    /* Any click/key on this page (the shield included) is the
+       gesture that unlocks sound -- wire it to YouTube too;
+       before, only the HLS <video> was unmuted here. */
+    document.addEventListener("click", function(){
+      soundWanted = true;
+      try{ localStorage.setItem("kaoruTvSound","1"); }catch(e){}
+      unmuteYouTube(true);
+    });
+    document.addEventListener("keydown", function(){
+      soundWanted = true;
+      unmuteYouTube(true);
+    });
+    addEventListener("kaoru-tv-sound", function(){
+      soundWanted = true; unmuteYouTube(true);
+    });
+    addEventListener("kaoru-tv-duck", function(e){
+      ytDucked = !!(e && e.detail);
+      if(youtubeActive && ytAudible)
+        ytCommand("setVolume", [ytVolume()]);
     });
     function load(i){
       idx = ((i % CHANNELS.length) + CHANNELS.length) % CHANNELS.length;
@@ -1086,15 +1231,37 @@ if(TV){
             "autoplay; encrypted-media; picture-in-picture");
           ytFrame.setAttribute("referrerpolicy",
             "strict-origin-when-cross-origin");
+          ytFrame.addEventListener("load", function(){
+            ytReady = false;
+            ytSend({event:"listening", id:"ytFrame",
+                    channel:"widget"});
+            if(youtubeActive && !ytAudible) unmuteYouTube(false);
+          });
           yt.insertBefore(ytFrame, statusEl);
         }
         ytFrame.style.display = "block";
-        if(ytFrame.src !== ch.src) ytFrame.src = ch.src;
+        /* origin= is required for the IFrame API commands
+           (unMute/setVolume) to be accepted. */
+        var ytSrc = ch.src;
+        if(ytSrc.indexOf("origin=") < 0)
+          ytSrc += "&origin=" + encodeURIComponent(location.origin);
+        ytReady = false; ytWasPlaying = false;
+        ytBlocked = false; ytAttempts = 0; ytShuffleSent = false;
+        setYtAudible(false);
+        if(ytFrame.src !== ytSrc) ytFrame.src = ytSrc;
+        scheduleYtUnmute();
+        if(ytShuffle) [1500, 4000, 8000].forEach(function(ms){
+          ytTimers.push(setTimeout(function(){
+            if(youtubeActive && ytShuffle) applyYtShuffle();
+          }, ms));
+        });
         loadStartedAt = Date.now(); lastProgressAt = Date.now();
         setStatus("");
         return;
       }
       youtubeActive = false;
+      setYtAudible(false);
+      ytTimers.forEach(clearTimeout); ytTimers = [];
       if(ytFrame){ ytFrame.removeAttribute("src"); ytFrame.style.display = "none"; }
       v.style.display = "";
       loadStartedAt = Date.now();
@@ -1243,8 +1410,49 @@ if(TV){
       }
       return null;
     }
-    function applyRemote(id, quiet){
+    function applyRemote(id, quiet, msgTime){
       if(id && id.charAt(0) === "{"){
+        var cmdObj = null;
+        try{ cmdObj = JSON.parse(id); }catch(e){}
+        if(cmdObj && cmdObj.t === "cmd"){
+          /* Commands are not idempotent (next): never execute
+             on quiet re-apply or from a stale SSE/poll replay
+             after reload. Live taps arrive within seconds. */
+          if(quiet) return;
+          if(msgTime && Date.now()/1000 - msgTime > 90) return;
+          if(cmdObj.cmd === "next"){
+            if(youtubeActive && ytFrame){
+              if(!ytReady) ytSend({event:"listening",
+                id:"ytFrame", channel:"widget"});
+              ytCommand("nextVideo");
+              showRemoteStatus("リモコン受信: 次の動画へ");
+            } else {
+              showRemoteStatus(
+                "リモコン受信: 次の動画へ（YouTube再生中のみ）");
+            }
+            return;
+          }
+          if(cmdObj.cmd === "shuffle" &&
+             typeof cmdObj.on === "boolean"){
+            ytShuffle = cmdObj.on;
+            try{ localStorage.setItem("kaoruYtShuffle",
+              ytShuffle ? "1" : "0"); }catch(e){}
+            if(youtubeActive && ytFrame){
+              applyYtShuffle();
+              /* Shuffle only reorders upcoming videos; skip
+                 once so random playback starts immediately
+                 (playlists only -- a single video has no next). */
+              if(ytShuffle && ytIsPlaylist())
+                setTimeout(function(){
+                  if(youtubeActive) ytCommand("nextVideo");
+                }, 600);
+            }
+            showRemoteStatus("リモコン受信: ランダム再生 " +
+              (ytShuffle ? "ON" : "OFF"));
+            return;
+          }
+          return; /* unknown command: ignore */
+        }
         var ch = remoteCustomChannel(id);
         if(!ch) return;
         var ci = -1;
@@ -1295,7 +1503,7 @@ if(TV){
          m.time - remoteLastTime <= 3) return;
       remoteLastMsg = msg;
       if(m.time) remoteLastTime = m.time;
-      applyRemote(String(m.message).trim(), false);
+      applyRemote(msg, false, m.time || 0);
     }
     REMOTE_HOSTS.forEach(function(host){
       try{
@@ -1402,7 +1610,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.17.0 \u00b7 " +
+    if(pm) pm.textContent = TV Version 1.18.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -11922,6 +12130,7 @@ function applyTvVideoVolume(){
 function enableTvVideoSound(){
   if(!TV) return;
   tvSoundOn = true;
+  try{ dispatchEvent(new Event("kaoru-tv-sound")); }catch(e){}
   var vv = tvVideoEl(); if(vv){ vv.muted = false; }
   applyTvVideoVolume();
   try{ localStorage.setItem("kaoruTvSound","1"); }catch(e){}
@@ -11931,6 +12140,8 @@ function enableTvVideoSound(){
 function duckTvVideo(on){
   if(!TV) return;
   tvDucked = !!on; applyTvVideoVolume();
+  try{ dispatchEvent(new CustomEvent("kaoru-tv-duck",
+    {detail:tvDucked})); }catch(e){}
 }
 var jaVoice = null;
 function pickJaVoice(){
@@ -12041,7 +12252,8 @@ function isStandaloneFS(){
 function updateTapHint(forceShow){
   var el = $("tap"); if(!el) return;
   if(TV){ var vv = tvVideoEl();
-    var audible = vv && !vv.muted && !vv.paused;
+    var audible = (vv && !vv.muted && !vv.paused) ||
+      !!window.__kaoruYtAudible;
     el.textContent = isStandaloneFS() ? "クリックで音声オン"
       : "クリックで全画面・音声オン";
     el.style.display = audible && !forceShow ? "none" : ""; return; }
