@@ -395,6 +395,16 @@
     background:rgba(10,14,20,.62); color:#ffd76a;
     font-size:30px; font-weight:700; letter-spacing:2px;
     pointer-events:none; }
+  /* Remote reception toast (2026-12-30, Tetsuki: centre
+     display looks clunky): small pill at the video's
+     bottom-left corner, never over the middle. Separate
+     from #ytStatus (loading/reconnect messages). */
+  #remoteToast { position:absolute; left:18px; bottom:16px; z-index:3;
+    max-width:70%; white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; padding:6px 18px; border-radius:999px;
+    background:rgba(10,14,20,.62); color:rgba(255,255,255,.92);
+    font-size:22px; pointer-events:none; }
+  #remoteToast:empty { display:none; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
   #voiceCredit { position:absolute; right:72px; bottom:6px; z-index:70;
@@ -617,7 +627,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.21.0</div>
+  <div id="patchMark">Version 1.21.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -632,7 +642,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230ah";
+var PAGE_VERSION = "20261230ai";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -859,6 +869,7 @@ if(TV){
     'title="テレビ映像"></video>' +
     '<div id="ytStatus">映像を読み込み中…</div>' +
     '<div id="djBadge">DJ</div>' +
+    '<div id="remoteToast"></div>' +
     '<div id="ytShield"></div>';
   (function(){
     var v = yt.querySelector("#tvVideo");
@@ -1496,8 +1507,12 @@ if(TV){
       djFading = false; djPendingNextUntil = 0;
       if(djNextTimer){ clearInterval(djNextTimer);
         djNextTimer = null; }
-      if(ytCaptions) applyYtCaptions(true);
       ytFrame = incFrame; djFrame = oldFrame;
+      /* Pin Japanese captions AFTER the swap: pinning before
+         it hit the outgoing frame, so the incoming song kept
+         whatever caption language it loaded with (Arabic,
+         2026-12-30 report). */
+      if(ytCaptions) applyYtCaptions(true);
       incFrame.id = "ytFrame"; oldFrame.id = "ytFrameDj";
       incFrame.style.zIndex = "0"; incFrame.style.opacity = "1";
       incFrame.style.visibility = "visible";
@@ -1902,6 +1917,11 @@ if(TV){
           ytSrc += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
         if(ytSrc.indexOf("cc_lang_pref=") < 0)
           ytSrc += "&cc_lang_pref=ja";
+        /* hl=ja: without it the embed UI/caption preference
+           followed the signed-in account and captions came
+           up in Arabic (2026-12-30 report). */
+        if(ytSrc.indexOf("hl=") < 0)
+          ytSrc += "&hl=ja";
         if(ytSrc.indexOf("origin=") < 0)
           ytSrc += "&origin=" + encodeURIComponent(location.origin);
         var ytWillReload = ytFrame.src !== ytSrc;
@@ -2079,11 +2099,13 @@ if(TV){
     try{ remoteLastTime =
       +localStorage.getItem("kaoruRemoteLastTime") || 0;
     }catch(e){}
+    var remoteToastEl = yt.querySelector("#remoteToast");
     function showRemoteStatus(text){
-      setStatus(text);
+      if(remoteToastEl) remoteToastEl.textContent = text;
       if(remoteStatusTimer) clearTimeout(remoteStatusTimer);
       remoteStatusTimer = setTimeout(function(){
-        if(statusEl && statusEl.textContent === text) setStatus("");
+        if(remoteToastEl && remoteToastEl.textContent === text)
+          remoteToastEl.textContent = "";
       }, 5000);
     }
     /* Added channels from the Space remote (2026-12-30): JSON
@@ -2372,7 +2394,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.21.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.21.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
