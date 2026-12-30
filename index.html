@@ -440,9 +440,10 @@
     background:rgba(10,14,20,.62); color:rgba(255,255,255,.92);
     font-size:22px; pointer-events:none; }
   #remoteToast:empty { display:none; }
-  /* Nico comment flow (2026-12-31, Tetsuki): comments run
-     right-to-left over the video only, niconico style.
-     Badge sits under the DJ badge at top-right. */
+  /* Floating comments (2026-12-31, Tetsuki: not flowing,
+     make them float up and disappear, emotional; the whole
+     video height down to the bottom may be used). Badge
+     sits under the DJ badge at top-right. */
   #nicoBadge { position:absolute; right:18px; top:78px; z-index:3;
     display:none; padding:6px 18px; border-radius:999px;
     background:rgba(10,14,20,.22); color:rgba(139,233,253,.55);
@@ -452,15 +453,14 @@
   #nicoLayer { position:absolute; inset:0; z-index:2;
     overflow:hidden; pointer-events:none;
     contain:layout paint; }
-  /* Light shadow only (2026-12-31 report: flow stutters):
-     five shadow layers incl. a blur made every comment a
-     big expensive raster over the video. Two hard shadows
-     keep the nico outline. No will-change: a permanent
-     layer per comment hurt compositing more than it helped;
-     the transform animation promotes it while it flows. */
-  .nicoComment { position:absolute; left:0; white-space:nowrap;
-    font-size:40px; font-weight:700; color:#fff;
-    text-shadow:2px 2px 0 #000, -1px -1px 0 #000;
+  /* Soft glow, no hard nico outline. Only transform and
+     opacity animate, so the cast tab stays smooth. */
+  .nicoComment { position:absolute; left:0; top:0;
+    white-space:normal; overflow-wrap:anywhere;
+    text-align:center; letter-spacing:.04em;
+    font-size:40px; font-weight:700; color:#fff; opacity:0;
+    text-shadow:0 2px 18px rgba(0,0,0,.78),
+      0 0 26px rgba(255,205,226,.30);
     pointer-events:none; }
 
   /* VOICEVOX credit (required: VOICEVOX:ずんだもん / VOICEVOX:四国めたん) */
@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.28.1</div>
+  <div id="patchMark">Version 1.29.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231s";
+var PAGE_VERSION = "20261231t";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -946,7 +946,7 @@ if(TV){
     'title="テレビ映像"></video>' +
     '<div id="ytStatus">映像を読み込み中…</div>' +
     '<div id="djBadge">DJ</div>' +
-    '<div id="nicoBadge">ニコ</div>' +
+    '<div id="nicoBadge">浮</div>' +
     '<div id="nicoLayer"></div>' +
     '<div id="remoteToast"></div>' +
     '<div id="ytShield"></div>';
@@ -1477,14 +1477,20 @@ if(TV){
        page (Invidious continuation, deduped against every
        comment already shown for this video, then sort_by=new
        once top is exhausted). When truly exhausted the flow
-       stops instead of repeating. */
+       stops instead of repeating.
+       Floating display (2026-12-31, Tetsuki): comments no
+       longer run right-to-left. Each one fades in at a
+       random place over the full video height (bottom
+       included), drifts slowly upward with a slight sway,
+       lingers, then fades out. Placement checks the rects
+       already on screen so comments never overlap. */
     var ytComments = false;
     try{ ytComments =
       localStorage.getItem("kaoruYtComments") === "1"; }catch(e){}
     var nicoLayerEl = yt.querySelector("#nicoLayer");
     var nicoBadgeEl = yt.querySelector("#nicoBadge");
     var nicoQueue = [], nicoTimer = null, nicoForId = "",
-        nicoLaneAt = [], nicoLanePrev = [], nicoCache = {},
+        nicoActive = [], nicoCache = {},
         nicoLoading = {}, nicoGen = 0, nicoMeasureCtx = null,
         nicoCont = {}, nicoSeen = {}, nicoSort = {},
         nicoMoreLoading = {}, nicoEmptyPages = {};
@@ -1495,8 +1501,7 @@ if(TV){
     }
     function nicoStop(){
       if(nicoTimer){ clearTimeout(nicoTimer); nicoTimer = null; }
-      nicoQueue = []; nicoForId = ""; nicoLaneAt = [];
-      nicoLanePrev = [];
+      nicoQueue = []; nicoForId = ""; nicoActive = [];
       if(nicoLayerEl) nicoLayerEl.innerHTML = "";
       updateNicoBadge();
     }
@@ -1509,8 +1514,7 @@ if(TV){
     function nicoClear(){
       nicoGen++;
       if(nicoTimer){ clearTimeout(nicoTimer); nicoTimer = null; }
-      nicoQueue = []; nicoForId = ""; nicoLaneAt = [];
-      nicoLanePrev = [];
+      nicoQueue = []; nicoForId = ""; nicoActive = [];
       if(nicoLayerEl) nicoLayerEl.innerHTML = "";
     }
     function nicoClean(t){
@@ -1520,7 +1524,7 @@ if(TV){
         .replace(/https?:\/\/\S+/g, "")
         .replace(/\s+/g, " ").trim();
       /* Long comments flew past unreadable: cut them. */
-      if(t.length > 28) t = t.slice(0, 28) + "\u2026\u4ee5\u4e0b\u7565";
+      if(t.length > 36) t = t.slice(0, 36) + "\u2026\u4ee5\u4e0b\u7565";
       return t;
     }
     function nicoIsJapanese(t){
@@ -1535,28 +1539,17 @@ if(TV){
       if(nicoForId && ytVideoId && nicoForId !== ytVideoId){
         nicoClear(); return;
       }
-      if(nicoLayerEl.childElementCount >= 12) return;
-      var laneH = 56;
-      var lanes = Math.max(3, Math.min(10,
-        Math.floor((nicoLayerEl.clientHeight || 560) / laneH)));
+      if(nicoLayerEl.childElementCount >= 8) return;
       var W = nicoLayerEl.clientWidth || 1200;
-      var text = nicoQueue[0];
-      /* Per-comment character (2026-12-31: uniform flow is
-         boring). Short comments may be big and quick, long
-         ones smaller and slower so they stay readable. */
-      var len = text.length, font, speed;
-      if(len <= 5){
-        font = nicoPick([36, 40, 46, 48, 48]);
-        speed = 205 + Math.random() * 95;
-      }else if(len <= 12){
-        font = nicoPick([34, 38, 40, 40, 46]);
-        speed = 170 + Math.random() * 85;
-      }else{
-        font = nicoPick([30, 32, 34, 36, 40]);
-        speed = 148 + Math.random() * 62;
-      }
-      var weight = Math.random() < 0.3 ? "900" : "700";
-      /* Measure on canvas: no DOM append, no forced layout. */
+      var H = nicoLayerEl.clientHeight || 675;
+      var text = nicoQueue[0], len = text.length, font;
+      /* Short comments can be large and dreamy; long ones
+         stay smaller and wrap instead of flying past. */
+      if(len <= 5) font = nicoPick([42, 46, 50, 54]);
+      else if(len <= 12) font = nicoPick([36, 40, 42, 46]);
+      else if(len <= 22) font = nicoPick([32, 34, 36, 40]);
+      else font = nicoPick([28, 30, 32, 34]);
+      var weight = Math.random() < 0.28 ? "700" : "600";
       if(!nicoMeasureCtx){
         try{ nicoMeasureCtx =
           document.createElement("canvas").getContext("2d"); }
@@ -1567,82 +1560,97 @@ if(TV){
         nicoMeasureCtx.font = weight + " " + font + "px " +
           "\"Noto Sans CJK JP\",\"Hiragino Kaku Gothic ProN\"," +
           "\"Yu Gothic\",sans-serif";
-        w = Math.ceil(nicoMeasureCtx.measureText(text).width) + 8;
+        w = Math.ceil(nicoMeasureCtx.measureText(text).width) + 10;
       }else{
-        w = Math.ceil(text.length * font * 1.02) + 8;
+        w = Math.ceil(text.length * font * 1.02) + 10;
       }
-      /* A lane is free only when this comment, at ITS speed,
-         cannot touch the previous one: the previous tail
-         must be fully inside with a gap, and even a faster
-         follower must still be behind that tail (plus gap)
-         at the moment the previous comment leaves. Fixed
-         56px rows keep different font sizes from overlapping
-         vertically; jitter stays inside the row. */
-      var now = Date.now(), gap = 110, free = [];
-      for(var i = 0; i < lanes; i++){
-        var prev = nicoLanePrev[i], freeAt = 0;
-        if(prev){
-          var entered = prev.t0 + (prev.w + gap + 20) / prev.v * 1000;
-          var exitT = prev.t0 + (W + prev.w + 60) / prev.v * 1000;
-          var catchUp = exitT - (W - gap + 40) / speed * 1000;
-          freeAt = Math.max(entered, catchUp);
+      var maxW = Math.max(240, Math.min(W * 0.44, 640));
+      var boxW = Math.min(maxW, Math.max(190, w + 18));
+      var lines = Math.max(1, Math.ceil(w / Math.max(120, boxW - 14)));
+      var boxH = Math.ceil(lines * font * 1.38 + 14);
+      var rise = 44 + Math.random() * 58;
+      /* Random over the whole video, bottom included, but
+         never on top of a comment already floating there.
+         The reserved rect includes the upward drift. */
+      var spot = null;
+      for(var a = 0; a < 30 && !spot; a++){
+        var x = 26 + Math.random() *
+          Math.max(1, W - boxW - 52);
+        var y = 22 + Math.random() *
+          Math.max(1, H - boxH - 40);
+        var hit = false;
+        for(var i = 0; i < nicoActive.length; i++){
+          var r = nicoActive[i];
+          if(x < r.x + r.w + 28 && x + boxW + 28 > r.x &&
+             y - rise < r.y + r.h + 18 &&
+             y + boxH + 18 > r.y){ hit = true; break; }
         }
-        if(now >= freeAt) free.push({lane:i, freeAt:freeAt});
+        if(!hit) spot = {x:x, y:y};
       }
-      if(!free.length) return;
+      if(!spot) return; /* wait for space; keep the comment */
       nicoQueue.shift();
       nicoEnsurePool();
-      /* Random among the longest-idle lanes: spread over the
-         whole height, but not in a predictable rotation. */
-      free.sort(function(a, b){ return a.freeAt - b.freeAt; });
-      var lane = free[Math.floor(Math.random() *
-        Math.min(3, free.length))].lane;
-      var slack = Math.max(0, (laneH - font) / 2 - 2);
-      var jitter = Math.round((Math.random() * 2 - 1) * slack);
       var el = document.createElement("div");
       el.className = "nicoComment";
       el.textContent = text;
+      el.style.width = boxW + "px";
+      el.style.left = Math.round(spot.x) + "px";
+      el.style.top = Math.round(spot.y) + "px";
       el.style.fontSize = font + "px";
-      el.style.lineHeight = "1";
+      el.style.lineHeight = "1.38";
       el.style.fontWeight = weight;
       var cr = Math.random();
-      el.style.color = cr < 0.68 ? "#fff" :
-        cr < 0.76 ? "#ffe66d" :
-        cr < 0.84 ? "#8be9fd" :
-        cr < 0.92 ? "#ffb3d9" : "#b6ffb3";
-      el.style.opacity = (0.9 + Math.random() * 0.1).toFixed(2);
-      el.style.top = (6 + lane * laneH +
-        Math.round((laneH - font) / 2) + jitter) + "px";
-      el.style.visibility = "hidden";
+      el.style.color = cr < 0.54 ? "#ffffff" :
+        cr < 0.66 ? "#ffd7e8" :
+        cr < 0.77 ? "#c9ecff" :
+        cr < 0.87 ? "#fff0bd" :
+        cr < 0.95 ? "#d8ffd8" : "#e4dcff";
       nicoLayerEl.appendChild(el);
-      /* Fixed-pixel start just off the right edge, set
-         before the element becomes visible, so the first
-         painted frame is already at the start position and
-         later box-width changes cannot pull it back. */
-      var startX = W + 20, endX = -(w + 40);
-      el.style.transform =
-        "translate3d(" + startX + "px,0,0)";
-      el.style.visibility = "";
-      var dist = startX - endX;
-      nicoLanePrev[lane] = {t0:now, w:w, v:speed};
-      nicoLaneAt[lane] = now + (w + gap + 20) / speed * 1000;
-      var anim = el.animate(
-        [{transform:"translate3d(" + startX + "px,0,0)"},
-         {transform:"translate3d(" + endX + "px,0,0)"}],
-        {duration:dist / speed * 1000, easing:"linear",
-         fill:"both"});
-      anim.onfinish = function(){ el.remove(); };
+      var rect = {x:spot.x, y:spot.y - rise, w:boxW,
+                  h:boxH + rise, el:el};
+      nicoActive.push(rect);
+      var peak = 0.84 + Math.random() * 0.13;
+      var sway = Math.round((Math.random() * 2 - 1) * 22);
+      var duration = Math.min(10500,
+        6300 + len * 125 + Math.random() * 1800);
+      function done(){
+        var k = nicoActive.indexOf(rect);
+        if(k >= 0) nicoActive.splice(k, 1);
+        if(el.parentNode) el.remove();
+      }
+      if(el.animate){
+        var anim = el.animate([
+          {transform:"translate3d(0,20px,0) scale(.965)",
+           opacity:0, offset:0},
+          {transform:"translate3d(" + Math.round(sway * .25) +
+             "px," + Math.round(-rise * .18) + "px,0) scale(1)",
+           opacity:peak, offset:.16},
+          {transform:"translate3d(" + Math.round(sway * .75) +
+             "px," + Math.round(-rise * .72) + "px,0) scale(1.006)",
+           opacity:peak * .92, offset:.74},
+          {transform:"translate3d(" + sway + "px," +
+             Math.round(-rise) + "px,0) scale(1.015)",
+           opacity:0, offset:1}
+        ], {duration:duration,
+            easing:"cubic-bezier(.22,.61,.36,1)", fill:"both"});
+        anim.onfinish = done;
+        setTimeout(done, duration + 700);
+      }else{
+        el.style.opacity = peak;
+        setTimeout(done, duration);
+      }
     }
-    /* Irregular rhythm: mostly 0.45-1.15s, sometimes a quick
-       burst, sometimes a breath. */
+    /* Slow, irregular arrivals: mostly about one comment
+       every 1-2 seconds, sometimes a pair close together,
+       sometimes a quiet breath. */
     function nicoSchedule(){
       if(nicoTimer) clearTimeout(nicoTimer);
       var r = Math.random(), delay =
-        r < 0.14 ? 180 + Math.random() * 220 :
-        r < 0.30 ? 1400 + Math.random() * 1100 :
-        450 + Math.random() * 700;
-      if(nicoLayerEl && nicoLayerEl.childElementCount >= 8)
-        delay *= 1.9;
+        r < 0.12 ? 550 + Math.random() * 350 :
+        r < 0.30 ? 2400 + Math.random() * 1300 :
+        1050 + Math.random() * 950;
+      if(nicoLayerEl && nicoLayerEl.childElementCount >= 6)
+        delay *= 1.7;
       nicoTimer = setTimeout(function(){
         nicoTimer = null;
         nicoEnsurePool();
@@ -1662,14 +1670,13 @@ if(TV){
       }
       nicoForId = vid;
       if(nicoTimer){ clearTimeout(nicoTimer); nicoTimer = null; }
-      /* Start with a few at once (irregularly staggered)
-         instead of one comment, then a wait for the next. */
+      /* A few arrive first, gently staggered. */
       var gen = ++nicoGen, at = 0;
-      for(var k = 0; k < 4; k++){
+      for(var k = 0; k < 3; k++){
         setTimeout(function(){
           if(gen === nicoGen) nicoSpawn();
         }, at);
-        at += 220 + Math.random() * 380;
+        at += 650 + Math.random() * 650;
       }
       nicoSchedule();
       nicoEnsurePool();
@@ -3182,11 +3189,11 @@ if(TV){
               }
               else if(!youtubeActive)
                 showRemoteStatus(
-                  "リモコン受信: コメント流し ON（YouTube再生中のみ）");
-              else showRemoteStatus("リモコン受信: コメント流し ON");
+                  "リモコン受信: コメント表示 ON（YouTube再生中のみ）");
+              else showRemoteStatus("リモコン受信: コメント表示 ON");
             } else {
               nicoStop();
-              showRemoteStatus("リモコン受信: コメント流し OFF");
+              showRemoteStatus("リモコン受信: コメント表示 OFF");
             }
             return;
           }
@@ -3422,7 +3429,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.28.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.29.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
