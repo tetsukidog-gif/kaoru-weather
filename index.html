@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.15.2</div>
+  <div id="patchMark">Version 1.15.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230n";
+var PAGE_VERSION = "20261230o";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -626,12 +626,38 @@ if(/[?&]remote=1/.test(location.search)){
         "font-size:22px;border:0;border-radius:16px;background:#1f6feb;color:#fff";
       b.onclick = function(){
         st.textContent = c[1] + " を送信中…";
-        fetch("https://ntfy.sh/" + REMOTE_TOPIC, {method:"POST", body:c[0]})
-          .then(function(r){
-            st.textContent = r.ok ? c[1] + " に切り替えを送りました"
-                                  : "送信できませんでした (" + r.status + ")";
-          })
-          .catch(function(){ st.textContent = "送信できませんでした（通信エラー）"; });
+        var send = function(attempt){
+          return fetch("https://ntfy.sh/" + REMOTE_TOPIC,
+            {method:"POST", body:c[0], cache:"no-store", keepalive:true,
+             headers:{"Content-Type":"text/plain"}})
+            .then(function(r){
+              if(!r.ok) throw new Error("http " + r.status);
+              /* Confirm ntfy actually stored it, so a silent
+                 block (Shields etc.) is visible on the phone
+                 instead of looking like the TV ignored it. */
+              return fetch("https://ntfy.sh/" + REMOTE_TOPIC +
+                           "/json?poll=1&since=1m", {cache:"no-store"})
+                .then(function(r2){ return r2.ok ? r2.text() : ""; })
+                .then(function(t){
+                  var seen = false;
+                  t.split("\n").forEach(function(line){
+                    try{ var m = JSON.parse(line);
+                         if(m.event === "message" &&
+                            String(m.message).trim() === c[0]) seen = true;
+                    }catch(e){}
+                  });
+                  st.textContent = seen
+                    ? c[1] + " に送信OK（TV反映まで数秒）"
+                    : c[1] + " に送信しました（確認中・TVを見てください）";
+                });
+            })
+            .catch(function(e){
+              if(attempt < 1){ send(attempt + 1); return; }
+              st.textContent = "送信できませんでした（" + e.message +
+                               "）通信やブラウザのブロックを確認してください";
+            });
+        };
+        send(0);
       };
       box.appendChild(b);
     });
@@ -1148,7 +1174,14 @@ if(TV){
     /* ntfy remote (2026-12-30): phone ?remote=1 page publishes
        a channel id; only REMOTE_CHANNELS ids are accepted.
        Remote pin overrides config.json until "auto" is sent. */
-    var remoteSeen = {};
+    var remoteSeen = {}, remoteLastTime = 0, remoteStatusTimer = null;
+    function showRemoteStatus(text){
+      setStatus(text);
+      if(remoteStatusTimer) clearTimeout(remoteStatusTimer);
+      remoteStatusTimer = setTimeout(function(){
+        if(statusEl && statusEl.textContent === text) setStatus("");
+      }, 5000);
+    }
     function applyRemote(id, quiet){
       var ok = false;
       for(var r = 0; r < REMOTE_CHANNELS.length; r++)
@@ -1158,6 +1191,7 @@ if(TV){
         if(remotePin){ remotePin = null;
           try{ localStorage.removeItem("kaoruRemoteChannel"); }catch(e){}
           pollConfig(); }
+        if(!quiet) showRemoteStatus("リモコン受信: 自動・設定に戻す");
         return;
       }
       for(var i = 0; i < CHANNELS.length; i++){
@@ -1166,6 +1200,7 @@ if(TV){
           remotePin = id;
           try{ localStorage.setItem("kaoruRemoteChannel", id); }catch(e){}
           if(idx !== i || (changed && !quiet)) load(i);
+          if(!quiet) showRemoteStatus("リモコン受信: " + CHANNELS[i].name);
           return;
         }
       }
@@ -1174,19 +1209,26 @@ if(TV){
       if(!m || m.event !== "message" || !m.message) return;
       if(m.id && remoteSeen[m.id]) return;
       if(m.id) remoteSeen[m.id] = 1;
+      /* SSE/poll replay old messages on (re)connect; never let
+         an older replay override a newer tap. */
+      if(m.time && m.time < remoteLastTime) return;
+      if(m.time) remoteLastTime = m.time;
       applyRemote(String(m.message).trim(), false);
     }
     try{
       var es = new EventSource("https://ntfy.sh/" + REMOTE_TOPIC +
-                               "/sse?since=10m");
+                               "/sse?since=5m");
       es.onmessage = function(ev){
         try{ handleRemoteMsg(JSON.parse(ev.data)); }catch(e){}
       };
     }catch(e){}
-    /* Poll fallback in case SSE is blocked: last 2 minutes. */
-    setInterval(function(){
+    /* Poll fallback in case SSE is blocked (Brave Shields can
+       stop cross-origin EventSource): every 10s, last 5 min,
+       plus once immediately so a tap sent just before the TV
+       page (re)loaded is not missed. */
+    function pollRemote(){
       fetch("https://ntfy.sh/" + REMOTE_TOPIC +
-            "/json?poll=1&since=2m", {cache:"no-store"})
+            "/json?poll=1&since=5m", {cache:"no-store"})
         .then(function(r){ return r.ok ? r.text() : ""; })
         .then(function(t){
           t.split("\n").forEach(function(line){
@@ -1194,7 +1236,9 @@ if(TV){
             try{ handleRemoteMsg(JSON.parse(line)); }catch(e){}
           });
         }).catch(function(){});
-    }, 30000);
+    }
+    pollRemote();
+    setInterval(pollRemote, 10000);
     setInterval(pollConfig, 30000);
     /* hls.js from CDN with fallbacks: desktop Chrome/Brave has
        no native HLS, so if the single CDN is blocked the video
@@ -1272,7 +1316,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.15.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.15.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
