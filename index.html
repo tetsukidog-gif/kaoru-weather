@@ -435,7 +435,19 @@
      same layout/colours (card backgrounds are near-opaque
      gradients) without blur/animation; TV keeps full glass. */
   body:not(.tv) #bg::before { animation:none; }
-  body:not(.tv) #glow { mix-blend-mode:normal; }
+  /* Top-of-screen flicker (2026-12-30 report): the 1640px
+     #glow with blur(240px) sits behind the header and the
+     every-second clock repaint forced the old GPU to
+     re-rasterise that huge blurred layer, flashing the top
+     band. Phone drops the glow layer entirely (aurora
+     gradients remain) and the header gets a near-opaque
+     background so its repaint is cheap and stable. */
+  body:not(.tv) #glow { display:none; }
+  body:not(.tv) #header {
+    background:linear-gradient(180deg,rgba(10,15,24,.88),rgba(10,15,24,.55) 72%,rgba(10,15,24,0)); }
+  /* will-change on three 2340px screens pins three huge
+     compositor layers in memory on the old phone. */
+  body:not(.tv) .screen { will-change:auto; }
   body:not(.tv) #header, body:not(.tv) .newsMain,
   body:not(.tv) .newsBubble, body:not(.tv) .dayCard,
   body:not(.tv) .graphCard, body:not(.tv) #tap {
@@ -565,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.15.1</div>
+  <div id="patchMark">Version 1.15.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -580,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230m";
+var PAGE_VERSION = "20261230n";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1260,7 +1272,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.15.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.15.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
