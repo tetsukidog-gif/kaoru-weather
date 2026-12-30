@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.15.4</div>
+  <div id="patchMark">Version 1.16.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230p";
+var PAGE_VERSION = "20261230q";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -610,6 +610,7 @@ var REMOTE_CHANNELS = [
   ["now-rock","NOW ROCK"],["tokyo-mx","TOKYO MX"],
   ["nhk-premium","NHKワールド・プレミアム"],
   ["youtube-kuma","熊五郎お兄さんのDIY"],
+  ["youtube-fanron","ふぁんろん（LoL）"],
   ["auto","自動・設定に戻す"]
 ];
 if(/[?&]remote=1/.test(location.search)){
@@ -882,7 +883,14 @@ if(TV){
       {id:"tokyo-mx", name:"TOKYO MX", vol:1.0, gain:3,
        src:"https://rch01e-alive-hls.akamaized.net/38fb45b25cdb05a1/out/v1/972b41fe8a694e51a874f3693d55031f/index.m3u8"},
       {id:"youtube-kuma", name:"熊五郎お兄さんのDIY", type:"youtube",
-       src:"https://www.youtube.com/embed?listType=playlist&list=UUsOQ8NbS2hCLNb2j6YYJRwA&autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"}
+       src:"https://www.youtube.com/embed?listType=playlist&list=UUsOQ8NbS2hCLNb2j6YYJRwA&autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"},
+      /* Fanron (LoL YouTuber, added 2026-12-30 at Tetsuki's
+         request): uploads playlist UU = uploads of channel
+         UCq4Z2oq4JbtxAAdzbxd_Fsw. Same iframe treatment as
+         youtube-kuma (fs=0, no fullscreen); pinned via
+         remote/config only, never auto-rotate. */
+      {id:"youtube-fanron", name:"ふぁんろん（LoL）", type:"youtube",
+       src:"https://www.youtube.com/embed?listType=playlist&list=UUq4Z2oq4JbtxAAdzbxd_Fsw&autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"}
     ];
     var ROTATE_MS = 12*60000;
     var idx = 0, pinned = null, hls = null, hlsReady = false;
@@ -1345,7 +1353,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.15.4 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.16.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
