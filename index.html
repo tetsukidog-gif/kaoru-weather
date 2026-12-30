@@ -330,8 +330,8 @@
   body.tv #tap { right:520px; top:auto; bottom:10px; font-size:16px;
     padding:5px 14px; }
   body.tv #voiceCredit { right:48px; bottom:6px; font-size:16px; line-height:1.2; }
-  body.tv #ytBox { left:36px; top:112px; width:1240px; height:694px; }
-  body.tv #ytBox video, body.tv #ytBox iframe { width:1240px; height:694px; }
+  body.tv #ytBox { left:36px; top:112px; width:1232px; height:693px; }
+  body.tv #ytBox video, body.tv #ytBox iframe { width:1232px; height:693px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.18.1</div>
+  <div id="patchMark">Version 1.19.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230v";
+var PAGE_VERSION = "20261230w";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -947,10 +947,19 @@ if(TV){
         tvSrcNode = null;
     function channelVol(){ return CHANNELS[idx].vol || 0.5; }
     function channelGain(){ return CHANNELS[idx].gain || 1; }
-    function applyChannelVolume(){ v.volume = channelVol(); }
+    function applyChannelVolume(){
+      /* Respect ducking (2026-12-30): load/play/unmute used to
+         reset v.volume to full, undoing the announcement duck. */
+      var duck = (typeof tvDucked !== "undefined" && tvDucked)
+        ? TV_VIDEO_DUCK_RATIO : 1;
+      v.volume = channelVol() * duck;
+    }
     function applyTvGain(){
       if(!tvGainNode || !tvActx) return;
-      var g = channelGain(), t = tvActx.currentTime;
+      var g = channelGain() *
+        ((typeof tvDucked !== "undefined" && tvDucked)
+          ? TV_VIDEO_DUCK_RATIO : 1),
+        t = tvActx.currentTime;
       try{
         tvGainNode.gain.setTargetAtTime(g, t, 0.1);
         /* limiter only when boosting; gain 1 stays transparent */
@@ -1091,7 +1100,7 @@ if(TV){
     var ytReady = false, ytAudible = false, ytBlocked = false,
         ytWasPlaying = false, ytAttempts = 0, ytDucked = false,
         ytTimers = [];
-    function ytVolume(){ return ytDucked ? 12 : 80; }
+    function ytVolume(){ return ytDucked ? 6 : 80; }
     function ytSend(obj){
       if(!ytFrame || !ytFrame.contentWindow) return;
       try{ ytFrame.contentWindow.postMessage(JSON.stringify(obj),
@@ -1117,6 +1126,29 @@ if(TV){
         ytSend({event:"listening", id:"ytFrame", channel:"widget"});
       ytCommand("setShuffle", [ytShuffle]);
       ytShuffleSent = true;
+    }
+    /* Remote captions on/off (2026-12-30, Tetsuki "jimaku
+       deteru on/off dekiru you ni"): Space remote sends
+       {"t":"cmd","cmd":"captions","on":bool,"n":ms}. Default
+       OFF (captions were showing unasked); persisted and
+       re-applied on ready/play/load like shuffle, because a
+       fresh embed follows the viewer's YouTube preference.
+       loadModule/unloadModule("captions") is the IFrame API
+       caption toggle; ON also pins the Japanese track. */
+    var ytCaptions = false;
+    try{ ytCaptions =
+      localStorage.getItem("kaoruYtCaptions") === "1"; }catch(e){}
+    function applyYtCaptions(){
+      if(!youtubeActive || !ytFrame) return;
+      if(!ytReady)
+        ytSend({event:"listening", id:"ytFrame", channel:"widget"});
+      if(ytCaptions){
+        ytCommand("loadModule", ["captions"]);
+        ytCommand("setOption",
+          ["captions", "track", {languageCode:"ja"}]);
+      } else {
+        ytCommand("unloadModule", ["captions"]);
+      }
     }
     function ytIsPlaylist(){
       var src = (CHANNELS[idx] && CHANNELS[idx].src) || "";
@@ -1165,6 +1197,7 @@ if(TV){
       if(d.event === "onReady"){
         ytReady = true;
         if(youtubeActive && ytShuffle) applyYtShuffle();
+        if(youtubeActive) applyYtCaptions();
         if(youtubeActive && !ytAudible) unmuteYouTube(false);
         return;
       }
@@ -1181,6 +1214,7 @@ if(TV){
         if(info.playerState === 1){
           ytWasPlaying = true;
           if(ytShuffle && !ytShuffleSent) applyYtShuffle();
+          applyYtCaptions();
         }
         if(info.muted === false && (info.volume || 0) > 0){
           if(!ytAudible){
@@ -1224,7 +1258,8 @@ if(TV){
     });
     addEventListener("kaoru-tv-duck", function(e){
       ytDucked = !!(e && e.detail);
-      if(youtubeActive && ytAudible)
+      applyChannelVolume(); applyTvGain();
+      if(youtubeActive)
         ytCommand("setVolume", [ytVolume()]);
     });
     function load(i){
@@ -1259,6 +1294,8 @@ if(TV){
         /* origin= is required for the IFrame API commands
            (unMute/setVolume) to be accepted. */
         var ytSrc = ch.src;
+        if(ytSrc.indexOf("cc_load_policy=") < 0)
+          ytSrc += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
         if(ytSrc.indexOf("origin=") < 0)
           ytSrc += "&origin=" + encodeURIComponent(location.origin);
         ytReady = false; ytWasPlaying = false;
@@ -1268,9 +1305,11 @@ if(TV){
         setYtAudible(false);
         if(ytFrame.src !== ytSrc) ytFrame.src = ytSrc;
         scheduleYtUnmute();
-        if(ytShuffle) [1500, 4000, 8000].forEach(function(ms){
+        [1500, 4000, 8000].forEach(function(ms){
           ytTimers.push(setTimeout(function(){
-            if(youtubeActive && ytShuffle) applyYtShuffle();
+            if(!youtubeActive) return;
+            if(ytShuffle) applyYtShuffle();
+            applyYtCaptions();
           }, ms));
         });
         loadStartedAt = Date.now(); lastProgressAt = Date.now();
@@ -1487,6 +1526,16 @@ if(TV){
               (ytShuffle ? "ON" : "OFF"));
             return;
           }
+          if(cmdObj.cmd === "captions" &&
+             typeof cmdObj.on === "boolean"){
+            ytCaptions = cmdObj.on;
+            try{ localStorage.setItem("kaoruYtCaptions",
+              ytCaptions ? "1" : "0"); }catch(e){}
+            if(youtubeActive && ytFrame) applyYtCaptions();
+            showRemoteStatus("リモコン受信: 字幕 " +
+              (ytCaptions ? "ON" : "OFF"));
+            return;
+          }
           return; /* unknown command: ignore */
         }
         var ch = remoteCustomChannel(id);
@@ -1631,22 +1680,21 @@ function periodOf(h){ if(h>=22||h<6) return "nightmode"; if(h<10) return "mornin
   if(h<16) return "day"; if(h<19) return "evening"; return "night"; }
 function fit(){
   if(TV){
-    /* TV: stretch to the exact viewport (separate X/Y scale) so
-       no black margins remain even before click-fullscreen, when
-       the browser tab strip makes the viewport shorter than
-       16:9. In fullscreen this is exactly 1:1. Slight vertical
-       squeeze in a windowed tab is preferable to margins
-       (2026-12-29, real TV photo). */
+    /* TV: uniform scale only (2026-12-30, Tetsuki asked if the
+       video ratio was broken). The old separate X/Y stretch
+       distorted everything whenever the cast viewport was not
+       exactly 16:9 (tab strip, pillarboxed cast frame). Keep
+       the ratio true and accept black margins instead. */
+    var ts = Math.min(innerWidth/1920, innerHeight/1080);
     $("fit").style.transform =
-      "translate(-50%,-50%) scale("+(innerWidth/1920)+","+
-      (innerHeight/1080)+")";
+      "translate(-50%,-50%) scale("+ts+")";
     /* TV is a separate version (2026-12-29): label it so, and
        show the cast viewport size - if side bars remain in a
        photo, this tells whether the cast frame itself is
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.18.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.19.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12152,7 +12200,7 @@ var CHIME_VOLUME = 0.16, COUNTDOWN_VOLUME = 0.17; /* さらに半分 (2026-12-29
 /* TV video sound: muted autoplay; a click turns it on at 0.5.
    While an announcement plays, duck it to 0.08 so the voice
    stays clear, then restore. Phone mode has no video. */
-var TV_VIDEO_VOLUME = 0.5, TV_VIDEO_DUCK_RATIO = 0.16;
+var TV_VIDEO_VOLUME = 0.5, TV_VIDEO_DUCK_RATIO = 0.06;
 var tvSoundOn = true, tvDucked = false; /* TV: sound wanted by default (2026-12-29) */
 function tvVideoEl(){ return TV ? document.getElementById("tvVideo") : null; }
 function applyTvVideoVolume(){
