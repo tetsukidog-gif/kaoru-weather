@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.16.1</div>
+  <div id="patchMark">Version 1.17.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230r";
+var PAGE_VERSION = "20261230s";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -903,7 +903,8 @@ if(TV){
     function nextHlsIdx(i){
       for(var k = 1; k <= CHANNELS.length; k++){
         var j = (i + k) % CHANNELS.length;
-        if(CHANNELS[j].type !== "youtube") return j;
+        if(CHANNELS[j].type !== "youtube" &&
+           CHANNELS[j].id !== "remote-custom") return j;
       }
       return i;
     }
@@ -1209,7 +1210,55 @@ if(TV){
         if(statusEl && statusEl.textContent === text) setStatus("");
       }, 5000);
     }
+    /* Added channels from the Space remote (2026-12-30): JSON
+       {"t":"yt","list":"UU..","name":".."} uploads playlist,
+       {"t":"ytv","video":"..","name":".."} single video,
+       {"t":"hls","url":"https://...m3u8","name":".."}.
+       Topic is public, so validate strictly: id charsets,
+       https .m3u8 only, name capped. Stored raw in
+       localStorage so the pin survives reloads. */
+    function remoteCustomChannel(msg){
+      var o;
+      try{ o = JSON.parse(msg); }catch(e){ return null; }
+      if(!o || typeof o !== "object") return null;
+      var name = String(o.name || "追加チャンネル")
+        .replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 60) ||
+        "追加チャンネル";
+      if(o.t === "yt" && /^[A-Za-z0-9_-]{10,64}$/.test(o.list || ""))
+        return {id:"remote-custom", name:name, type:"youtube",
+          src:"https://www.youtube.com/embed?listType=playlist&list=" +
+            o.list + "&autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"};
+      if(o.t === "ytv" && /^[A-Za-z0-9_-]{6,20}$/.test(o.video || ""))
+        return {id:"remote-custom", name:name, type:"youtube",
+          src:"https://www.youtube.com/embed/" + o.video +
+            "?autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"};
+      if(o.t === "hls" && typeof o.url === "string" &&
+         o.url.length <= 500){
+        try{
+          var u = new URL(o.url);
+          if(u.protocol === "https:" && !u.username && !u.password &&
+             /\.m3u8$/i.test(u.pathname))
+            return {id:"remote-custom", name:name, src:u.href};
+        }catch(e){}
+      }
+      return null;
+    }
     function applyRemote(id, quiet){
+      if(id && id.charAt(0) === "{"){
+        var ch = remoteCustomChannel(id);
+        if(!ch) return;
+        var ci = -1;
+        for(var k = 0; k < CHANNELS.length; k++)
+          if(CHANNELS[k].id === "remote-custom") ci = k;
+        if(ci < 0){ CHANNELS.push(ch); ci = CHANNELS.length - 1; }
+        else CHANNELS[ci] = ch;
+        var cChanged = remotePin !== id;
+        remotePin = id;
+        try{ localStorage.setItem("kaoruRemoteChannel", id); }catch(e){}
+        if(idx !== ci || (cChanged && !quiet)) load(ci);
+        if(!quiet) showRemoteStatus("リモコン受信: " + ch.name);
+        return;
+      }
       var ok = false;
       for(var r = 0; r < REMOTE_CHANNELS.length; r++)
         if(REMOTE_CHANNELS[r][0] === id) ok = true;
@@ -1353,7 +1402,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.16.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.17.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
