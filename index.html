@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.24.0</div>
+  <div id="patchMark">Version 1.25.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231m";
+var PAGE_VERSION = "20261231n";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3034,7 +3034,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.24.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.25.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -15365,7 +15365,7 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     seg("wave", X(.16), X(.16), 0, 4.0, false),
     seg("walk", X(.16), X(.46), WS, 0, false),
     seg("polish", X(.46), X(.46), 0, 7.0, false, 0, "sparkle"),
-    seg("wave", X(.46), X(.46), 0, TV ? 12.0 : 0.01, false, 0,
+    seg("wave", X(.46), X(.46), 0, TV ? 16.0 : 0.01, false, 0,
       TV ? "dance" : null, !TV),
     seg("run", X(.46), X(.78), RS, 0, false),
     seg("trip", X(.78), X(.78), 0, 10.0, false),
@@ -15380,23 +15380,170 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
   ];
   var LOOP_T = 0;
   SEGS.forEach(function(g){ LOOP_T += g.dur; });
-  /* Dance (2026-12-31, Tetsuki: "kaoru odotte hoshii na tv"):
-     no dance clip exists, so the wave clip gets steps: side-to-
-     side sway, a bounce on every beat (120bpm), body tilt, a
-     mirror turn every 4 beats and music notes. Feet leave the
-     ground only by the bounce; size stays constant apart from
-     a tiny beat pulse. */
+  /* Dance (2026-12-31, Tetsuki: "kaoru odotte hoshii na tv",
+     then "shikkari odotte yo w zatsu daro" + "breakdance mo
+     irete"): a real 32-beat routine at 120bpm (16s loop),
+     not a sway. Phrases, each ending landed on the beat:
+       0- 4 side-step groove R/L with hop + landing squash
+       4- 8 shimmy (8th-note shoulder shake) + knee bounce
+       8-12 full turn (scaleX cos) + pose bounce
+      12-16 grapevine travel left, then right, with hops
+      16-24 BREAK: crouch -> drop -> windmill (body spins
+             horizontal around its centre, 2 rotations) ->
+             freeze tilted on one side
+      24-28 pop back up, quick side hops
+      28-32 finale: high jump + turn, land wide squash, pose
+     Squash & stretch (sx/sy) carries the weight: crouch
+     before every jump, squash on every landing, stretch in
+     the air. Feet only leave the ground inside a hop arc.
+     Body size is otherwise constant (no distance change). */
+  function dEase(u){ u=clamp01(u); return u*u*(3-2*u); }
+  function dHop(u){ return Math.sin(Math.PI*clamp01(u)); }
+  /* landing squash ramp: 0 before touchdown, 1 at u=1;
+     the following bounce/pose phrase decays it */
+  function dLand(u){ return dEase(u); }
   function dancePose(baseX, t, baseFlip){
-    var beat = t*2;                       /* 120bpm */
-    var sway = Math.sin(Math.PI*beat);
-    var turn = Math.floor(beat/4) % 2 === 1;
-    return {
-      x: baseX + 46*sway,
-      flip: turn !== !!baseFlip,
-      feetOff: -15*Math.abs(Math.sin(Math.PI*beat)),
-      sm: 1 + 0.025*Math.sin(2*Math.PI*beat),
-      rot: 7*sway
-    };
+    var beat = ((t*2) % 32 + 32) % 32;   /* 120bpm, 32 beats */
+    var b = Math.floor(beat), f = beat - b;   /* beat index/phase */
+    var x = baseX, feet = 0, sx = 1, sy = 1, rot = 0, txt = "\u266a \u266b \u266a";
+    function stepTo(from, to, u, hopH){
+      x = baseX + lerp(from, to, dEase(u));
+      feet = -hopH*dHop(u);
+      sy = 1 + 0.10*dHop(u);
+      sx = 1 - 0.06*dHop(u);
+      rot = (to>from ? 1 : -1) * 6 * Math.sin(Math.PI*clamp01(u));
+    }
+    function bounce(amp, tilt){
+      /* knee bounce: down-squash on the beat, up between */
+      var down = 0.5 + 0.5*Math.cos(2*Math.PI*f);
+      feet = -4*(1-down);        /* planted on the beat */
+      sy = 1 - amp*down; sx = 1 + amp*0.8*down;
+      rot = tilt * Math.sin(Math.PI*beat);
+    }
+    if(b < 4){
+      /* side-step groove: R, bounce, L, bounce */
+      if(b === 0) stepTo(0, 86, f, 26);
+      else if(b === 1){ x = baseX + 86; bounce(0.10, 5); }
+      else if(b === 2) stepTo(86, -86, f, 30);
+      else { x = baseX - 86; bounce(0.10, -5); }
+    } else if(b < 8){
+      /* shimmy back to centre, then shake */
+      if(b === 4) stepTo(-86, 0, f, 24);
+      else {
+        var sh = Math.sin(4*Math.PI*beat);      /* 8th notes */
+        x = baseX + 13*sh;
+        rot = 8*sh;
+        var down2 = 0.5 + 0.5*Math.cos(2*Math.PI*f);
+        feet = -3*(1-down2);
+        sy = 1 - 0.08*down2; sx = 1 + 0.06*down2;
+        txt = "\u2605 \u266a \u2605";
+      }
+    } else if(b < 12){
+      if(b < 10){
+        /* full turn over 2 beats with a hop, land squash */
+        var u = (beat-8)/2;
+        sx = Math.cos(2*Math.PI*u);
+        if(Math.abs(sx) < 0.05) sx = sx < 0 ? -0.05 : 0.05;
+        feet = -52*dHop(u);
+        sy = 1 + 0.08*dHop(u) - 0.15*dLand((u-0.85)/0.15);
+        rot = 4*Math.sin(2*Math.PI*u);
+        txt = "\u266b \u2605 \u266b";
+      } else {
+        bounce(0.11, b === 10 ? 7 : -7);
+        if(b === 11) rot = -10*Math.sin(Math.PI*f); /* pose tilt */
+      }
+    } else if(b < 16){
+      /* grapevine: travel left 2 beats, right 2 beats */
+      var dir = b < 14 ? -1 : 1;
+      var u2 = ((beat-12) % 2) / 2;
+      x = baseX + (b < 14 ? -150*dEase(u2)
+                          : -150 + 300*dEase(u2));
+      feet = -30*Math.abs(Math.sin(2*Math.PI*u2));
+      var sq2 = 0.5 + 0.5*Math.cos(2*Math.PI*f);
+      sy = 1 - 0.10*sq2 + 0.04*Math.abs(Math.sin(2*Math.PI*u2));
+      sx = 1 + 0.08*sq2;
+      rot = dir * 7 * Math.sin(Math.PI*f);
+    } else if(b < 24){
+      txt = "BREAK! \u2605";
+      if(b === 16){
+        /* crouch deep, anticipation */
+        var cr = dEase(f);
+        sy = 1 - 0.34*cr; sx = 1 + 0.26*cr;
+        feet = 0; rot = -6*cr; x = baseX + 150;
+      } else if(b === 17){
+        /* drop: tip over toward horizontal, centre sinks */
+        var dr = dEase(f);
+        rot = -6 - 84*dr;
+        x = baseX + 150 - 60*dr;
+        feet = -39*dr;
+        sy = 0.66 + 0.34*dr; sx = 1.26 - 0.26*dr;
+      } else if(b < 22){
+        /* windmill: 2 full rotations over 4 beats, body
+           horizontal, spinning around its own centre which
+           stays ~70px above the ground. Anchor (feet) orbits
+           so the centre does not travel. */
+        var wu = (beat-18)/4;                    /* 0..1 */
+        var th = -Math.PI/2 - 4*Math.PI*wu;      /* start horiz. */
+        var R = 165;                             /* anchor->centre */
+        rot = th*180/Math.PI;
+        /* centre stays at (baseX-60, GROUND-70): anchor orbits
+           it, so she spins in place instead of sweeping wide */
+        x = baseX - 60 - R*Math.sin(th);
+        feet = (-70 + R*Math.cos(th)) * 190/340;
+        sy = 1; sx = 1;
+        if(b === 21) txt = "\u2605 BREAK \u2605";
+      } else {
+        /* freeze: tilted, one side down, small pulse */
+        var fz = dEase(clamp01(beat-22));   /* enter, then hold */
+        rot = -90 + 38*fz + 3*Math.sin(2*Math.PI*f);
+        x = baseX + 90 - 30*fz;
+        feet = -39 + 9*fz;
+        sy = 1 - 0.10*fz; sx = 1 + 0.08*fz;
+        txt = "FREEZE! \u2605";
+      }
+    } else if(b < 28){
+      if(b === 24){
+        /* pop up from freeze with a jump */
+        var pu = f;
+        rot = -52*(1-dEase(pu));
+        feet = -30 - 66*dHop(pu) + 30*dEase(pu);
+        sy = 0.90 + 0.22*dHop(pu) - 0.14*dLand((pu-0.85)/0.15);
+        sx = 1.08 - 0.14*dHop(pu) + 0.11*dLand((pu-0.85)/0.15);
+        x = baseX + 60 - 60*dEase(pu);
+      } else {
+        /* quick side hops on every beat */
+        if(b === 25){ stepTo(0, 74, f, 34);
+          var decay = (1-f)*(1-f);   /* pop landing squash decays */
+          sy -= 0.20*decay; sx += 0.16*decay; }
+        else if(b === 26) stepTo(74, -74, f, 38);
+        else stepTo(-74, 0, f, 34);
+      }
+    } else {
+      if(b < 30){
+        /* finale jump + turn */
+        var ju = (beat-28)/2;
+        sx = Math.cos(2*Math.PI*ju);
+        if(Math.abs(sx) < 0.05) sx = sx < 0 ? -0.05 : 0.05;
+        feet = -96*dHop(ju);
+        sy = 1 + 0.12*dHop(ju) - 0.18*dLand((ju-0.86)/0.14);
+        rot = 6*Math.sin(2*Math.PI*ju);
+        txt = "\u2605\u2605\u2605";
+      } else {
+        /* final pose: wide, tilted, held with a pulse */
+        var hold = 0.5 + 0.5*Math.cos(2*Math.PI*f);
+        sy = 0.94 - 0.05*hold; sx = 1.10 + 0.04*hold;
+        feet = 2*hold; rot = 10;
+        if(b === 31 && f > 0.6){        /* release to loop start */
+          var rel = dEase((f-0.6)/0.4);
+          rot = 10*(1-rel); sy = sy + (1-sy)*rel;
+          sx = sx + (1-sx)*rel; feet = feet*(1-rel);
+        }
+        txt = "\u2605 \u266a \u2605";
+      }
+    }
+    if(baseFlip) sx = -sx;
+    return {x:x, flip:false, feetOff:feet, sm:1, sx:sx, sy:sy,
+            rot:rot, extraText:txt};
   }
   function poseAt(t){
     t = ((t % LOOP_T) + LOOP_T) % LOOP_T;
@@ -15412,7 +15559,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
           x = dp.x; feetOff = dp.feetOff; sm = dp.sm;
           rot = dp.rot; extra = "dance";
           return {clip:"wave",x:x,flip:dp.flip,feetOff:feetOff,
-            sm:sm,rot:rot,extra:extra,hidden:false,
+            sm:sm,sx:dp.sx,sy:dp.sy,rot:rot,extra:extra,
+            extraText:dp.extraText,hidden:false,
             remain:g.dur-t,nextClip:"run"};
         }
         if(g.clip==="trip"){
@@ -15481,7 +15629,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     if(v.style.display !== "block") v.style.display = "block";
     v.style.transform = "translate3d("+pose.x+"px,"+
       (GROUND+pose.feetOff*BASE_H/190)+"px,0) scale("+
-      (flip?-1:1)+",1) rotate("+((pose.rot||0)*(flip?-1:1))+
+      ((flip?-1:1)*(pose.sx||1))+","+(pose.sy||1)+
+      ") rotate("+((pose.rot||0)*(flip?-1:1))+
       "deg) translate("+(-m.ax*k)+"px,"+(-m.ay*k)+"px)";
     var op = Math.round(opacity*100)/100;
     if(v._op !== op){ v._op = op; v.style.opacity = op; }
@@ -15535,9 +15684,9 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
         var baseX = Math.max(240, Math.min(1320, pose.x));
         var dp2 = dancePose(baseX, now, false);
         pose = {clip:"wave", x:dp2.x, flip:dp2.flip,
-          feetOff:dp2.feetOff, sm:dp2.sm, rot:dp2.rot,
-          extra:"dance", hidden:false, remain:1,
-          nextClip:"wave"};
+          feetOff:dp2.feetOff, sm:dp2.sm, sx:dp2.sx, sy:dp2.sy,
+          rot:dp2.rot, extra:"dance", extraText:dp2.extraText,
+          hidden:false, remain:1, nextClip:"wave"};
       }
     }
     if(pose.remain < 2) ensureSrc(pose.nextClip);
@@ -15587,7 +15736,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
       var pv = els[prev];
       if(fade < 1 && prevPose){
         var pp = {clip:prevPose.clip, x:pose.x, flip:prevPose.flip,
-          feetOff:pose.feetOff, sm:prevPose.sm, rot:prevPose.rot};
+          feetOff:pose.feetOff, sm:prevPose.sm, sx:pose.sx,
+          sy:pose.sy, rot:pose.rot};
         place(pv, pp, 1-fade);
       }
       else{
@@ -15607,14 +15757,19 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
        (left/top/textContent writes every frame were layout). */
     var sh = $("kaoruShadow");
     var shW = Math.round(META[pose.clip].shadow*BASE_H/265*(pose.sm||1));
-    if(pose.extra === "dance")
-      shW = Math.round(shW*(1 + pose.feetOff/60));
+    if(pose.extra === "dance"){
+      var floorMove = pose.extraText &&
+        /BREAK|FREEZE/.test(pose.extraText);
+      shW = Math.round(shW * (floorMove ? 2.0 :
+        Math.max(0.35, Math.min(1.15, 1 + pose.feetOff/60))));
+    }
     if(sh._w !== shW){ sh._w = shW; sh.style.width = shW+"px";
       sh.style.left = "0px"; sh.style.top = "0px"; }
     sh.style.transform = "translate3d("+pose.x+"px,"+(GROUND+6)+
       "px,0) translate(-50%,-50%)";
     var shOp = pose.hidden ? 0 :
-      pose.extra === "dance" ? 0.8 + pose.feetOff/40 : 0.8;
+      pose.extra === "dance" ?
+        Math.max(0.25, Math.min(0.85, 0.8 + pose.feetOff/40)) : 0.8;
     if(sh._op !== shOp){ sh._op = shOp; sh.style.opacity = shOp; }
     var bench = $("kaoruBench");
     if(!bench._sized){ bench._sized = 1;
@@ -15626,7 +15781,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     var bOp = cur==="ride" ? Math.round(fade*100)/100 : 0;
     if(bench._op !== bOp){ bench._op = bOp; bench.style.opacity = bOp; }
     var ex = $("kaoruExtra");
-    var txt = pose.extra ? (EXTRA_TEXT[pose.extra]||"") : "";
+    var txt = pose.extraText ||
+      (pose.extra ? (EXTRA_TEXT[pose.extra]||"") : "");
     if(pose.extra === "sleep")
       txt = ["Z","Z z","Z z z"][Math.floor(nowMs/900)%3];
     if(ex._txt !== txt){ ex._txt = txt; ex.textContent = txt;
