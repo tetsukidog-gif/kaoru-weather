@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.20.1</div>
+  <div id="patchMark">Version 1.20.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230z";
+var PAGE_VERSION = "20261230aa";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1174,6 +1174,7 @@ if(TV){
     var djFrame = null, djReady = false, djVideoId = "",
         djState = -1, djWantPause = false, djFading = false,
         djFadeTimer = null, djSrc = "", djDedupedFor = "",
+        djCurrentTime = 0, djPrimed = false,
         ytCurrentSrc = "", ytVideoId = "", ytDuration = 0,
         ytCurrentTime = 0;
     function djSend(obj){
@@ -1207,7 +1208,12 @@ if(TV){
       djFrame.style.position = "absolute";
       djFrame.style.left = "0"; djFrame.style.top = "0";
       djFrame.style.zIndex = "0"; djFrame.style.opacity = "0";
-      djFrame.style.visibility = "hidden";
+      /* NOT visibility:hidden: hidden iframes get their media
+         loading deprioritised, so the preloaded next song was
+         not buffered when the fade started and the tempo
+         lagged (2026-12-30 report). Opacity 0 + pointer-events
+         none (CSS) keeps it invisible but loading. */
+      djFrame.style.visibility = "visible";
       djFrame.addEventListener("load", function(){
         djReady = false;
         djSend({event:"listening", id:"ytFrameDj",
@@ -1219,12 +1225,12 @@ if(TV){
       if(djFadeTimer){ clearInterval(djFadeTimer); djFadeTimer = null; }
       djFading = false; djReady = false; djVideoId = "";
       djState = -1; djWantPause = false; djSrc = "";
-      djDedupedFor = "";
+      djDedupedFor = ""; djCurrentTime = 0; djPrimed = false;
       if(djFrame){
         djCommand("pauseVideo"); djCommand("mute");
         djFrame.removeAttribute("src");
         djFrame.style.opacity = "0";
-        djFrame.style.visibility = "hidden";
+        djFrame.style.visibility = "visible";
         djFrame.style.zIndex = "0";
       }
       if(ytFrame){
@@ -1249,8 +1255,9 @@ if(TV){
       if(djSrc === ytCurrentSrc){ djCheckDedupe(); return; }
       djSrc = ytCurrentSrc; djReady = false; djVideoId = "";
       djState = -1; djWantPause = true; djDedupedFor = "";
+      djCurrentTime = 0; djPrimed = false;
       djFrame.style.opacity = "0";
-      djFrame.style.visibility = "hidden";
+      djFrame.style.visibility = "visible";
       djFrame.src = ytCurrentSrc;
     }
     function djReadyToFade(){
@@ -1268,16 +1275,23 @@ if(TV){
       ytVideoId = djVideoId; ytDuration = 0; ytCurrentTime = 0;
       ytLastTime = -1; ytLastProgressAt = Date.now();
       ytPlayerState = 1; ytStallStage = 0;
-      /* Old front becomes the next preload: reload the same
-         playlist fresh, muted+paused via djHandle. */
-      djReady = false; djVideoId = ""; djState = -1;
+      /* Old front becomes the next preload. Do NOT reload the
+         whole playlist embed (old behaviour): that heavy load
+         competed with the song now playing and made the tempo
+         lag. The player is already loaded, so just advance it
+         to another song (shuffle picks) and hold it muted+
+         paused via djHandle -- far lighter and it buffers
+         while the front song plays. */
+      djVideoId = ""; djState = -1;
       djWantPause = true; djDedupedFor = "";
+      djCurrentTime = 0; djPrimed = false;
       oldFrame.style.opacity = "0";
-      oldFrame.style.visibility = "hidden";
+      oldFrame.style.visibility = "visible";
       oldFrame.style.zIndex = "0";
-      djCommand("pauseVideo"); djCommand("mute");
+      djCommand("mute"); djCommand("setVolume", [0]);
+      djCommand("setPlaybackQuality", ["hd720"]);
+      djCommand("nextVideo");
       djSrc = ytCurrentSrc;
-      oldFrame.src = ytCurrentSrc;
       if(!ytAudible) scheduleYtUnmute();
     }
     function djStartFade(ms){
@@ -1292,12 +1306,25 @@ if(TV){
          audible; otherwise autoplay policy could pause it and
          the normal unmute retry path handles sound after. */
       if(ytAudible) djCommand("unMute"); else djCommand("mute");
-      djCommand("seekTo", [0, true]);
+      /* No seekTo(0) here: the preload is already held at the
+         start, and seeking forced a rebuffer so the next song
+         entered late (tempo lag). Only seek if it somehow
+         drifted well into the song. */
+      if(djCurrentTime > 2) djCommand("seekTo", [0, true]);
       djCommand("playVideo");
-      var t0 = Date.now();
+      /* Wait until the incoming song is really playing before
+         ramping: fading on a fixed timer while it was still
+         loading left a hole. Cap the wait so a stuck preload
+         cannot hold the fade forever. */
+      var waitT0 = Date.now(), rampT0 = 0;
       if(djFadeTimer) clearInterval(djFadeTimer);
       djFadeTimer = setInterval(function(){
-        var p = Math.min(1, (Date.now() - t0) / ms);
+        if(!rampT0){
+          if(djState === 1 || Date.now() - waitT0 > 4000)
+            rampT0 = Date.now();
+          else return;
+        }
+        var p = Math.min(1, (Date.now() - rampT0) / ms);
         var target = ytVolume();
         ytCommand("setVolume", [Math.round(target * (1 - p))]);
         djCommand("setVolume", [Math.round(target * p)]);
@@ -1315,6 +1342,7 @@ if(TV){
         djSend({event:"listening", id:"ytFrameDj",
                 channel:"widget"});
         djCommand("mute");
+        djCommand("setPlaybackQuality", ["hd720"]);
         djApplySettings();
         if(djWantPause) djCommand("pauseVideo");
         djCheckDedupe();
@@ -1326,6 +1354,9 @@ if(TV){
           djState = info.playerState;
         if(info.videoData && info.videoData.video_id)
           djVideoId = info.videoData.video_id;
+        if(typeof info.currentTime === "number")
+          djCurrentTime = info.currentTime;
+        if(info.playerState === 1) djPrimed = true;
         if(djWantPause && !djFading && info.playerState === 1)
           djCommand("pauseVideo");
         djCheckDedupe();
@@ -1335,7 +1366,14 @@ if(TV){
       if(!djReadyToFade()) return;
       if(ytDuration > 20 && ytCurrentTime > 0){
         var rem = ytDuration - ytCurrentTime;
-        if(rem <= 5.5 && rem > 0)
+        /* Prime the preload ~15s out if it never actually
+           played: a muted play/pause cycle makes YouTube
+           buffer the start, so the fade entry is instant. */
+        if(rem <= 15 && rem > 6 && !djPrimed && djWantPause){
+          djPrimed = true;
+          djCommand("mute"); djCommand("playVideo");
+        }
+        if(rem <= 6.5 && rem > 0)
           djStartFade(Math.max(800, Math.min(5000, rem * 1000)));
       }
     }, 500);
@@ -1925,7 +1963,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.20.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.20.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
