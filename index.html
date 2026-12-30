@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.14.0</div>
+  <div id="patchMark">Version 1.14.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230i";
+var PAGE_VERSION = "20261230j";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -13098,9 +13098,24 @@ var curScreen = 0; /* 0 news, 1 week, 2 rain */
 var resumeScreen = 0, rotateTimer = null, lastInterruptAt = 0;
 var rainMode = false, forecastRain = false, radarRain = false,
     testInterrupt = false;
+/* Hysteresis (2026-12-30 stability fix): forecast (10-min
+   cycle) and radar (5-min cycle) judgements can flap around
+   their thresholds, and a failed radar tile sample reads as
+   "no rain". Entering rain mode stays immediate (it is an
+   alert), but leaving requires BOTH judgements to stay clear
+   continuously for 20 minutes, so a borderline judgement
+   cannot bounce the display between 2- and 3-screen cycles. */
+var RAIN_EXIT_HOLD_MS = 20*60000;
+var rainClearSince = 0, rainExitTimer = null;
+var screenShown = false, rotateSeq = 0;
 var TITLES = ["ニュース","週間と気温","⚠ 雨が近づいています"];
 var SCREEN_IDS = ["screenNews","screenWeek","screenRain"];
 function showScreen(idx, fromRight){
+  /* Same screen again: do not restart news rotation or
+     re-trigger transitions (timer/mode races could call
+     this redundantly and make the display flicker). */
+  if(screenShown && idx===curScreen) return;
+  screenShown = true;
   SCREEN_IDS.forEach(function(id,i){
     var el = $(id);
     el.className = "screen " + (i===idx ? "on" :
@@ -13119,10 +13134,12 @@ function showScreen(idx, fromRight){
 }
 function scheduleRotate(){
   clearTimeout(rotateTimer);
+  var seq = ++rotateSeq;
   if(HOLD || FORCE_SCREEN) return;
   var ms = (curScreen===2 && testInterrupt) ? INTERRUPT_MS
                                              : SCREEN_MS[curScreen];
   rotateTimer = setTimeout(function(){
+    if(seq !== rotateSeq) return; /* superseded schedule */
     if(curScreen===2 && testInterrupt){
       testInterrupt = false;
       showScreen(rainMode ? 0 : resumeScreen, false);
@@ -13138,18 +13155,37 @@ function scheduleRotate(){
 }
 function updateRainMode(){
   var on = forecastRain || radarRain;
-  if(on === rainMode) return;
-  rainMode = on;
-  if(HOLD || FORCE_SCREEN) return;
   if(on){
+    /* Judgement is back: cancel any pending exit. */
+    rainClearSince = 0;
+    if(rainExitTimer){ clearTimeout(rainExitTimer); rainExitTimer = null; }
+    if(rainMode) return;
+    rainMode = true;
+    if(HOLD || FORCE_SCREEN) return;
     /* rain started/approaching: show radar first, then cycle */
+    testInterrupt = false;
     if(curScreen!==2) showScreen(2, true);
     scheduleRotate();
     maybeChime();
-  } else {
-    /* rain stopped: back to normal 2-screen cycle */
-    if(curScreen===2) showScreen(0, false);
-    scheduleRotate();
+    return;
+  }
+  if(!rainMode) return;
+  /* Both judgements clear: start (or keep) the exit hold.
+     The 3-screen cycle keeps running meanwhile; only a
+     continuous 20-min clear actually leaves rain mode. */
+  if(!rainClearSince){
+    rainClearSince = Date.now();
+    rainExitTimer = setTimeout(function(){
+      rainExitTimer = null;
+      if(forecastRain || radarRain){ rainClearSince = 0; return; }
+      rainClearSince = 0;
+      rainMode = false;
+      if(HOLD || FORCE_SCREEN) return;
+      /* rain stopped: back to normal 2-screen cycle. If the
+         radar screen is not showing, keep the current screen
+         and its running timer untouched (no truncation). */
+      if(curScreen===2){ showScreen(0, false); scheduleRotate(); }
+    }, RAIN_EXIT_HOLD_MS);
   }
 }
 function maybeInterrupt(info){
