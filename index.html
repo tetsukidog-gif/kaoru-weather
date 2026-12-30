@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.11.0</div>
+  <div id="patchMark">Version 1.11.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230e";
+var PAGE_VERSION = "20261230f";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -622,6 +622,22 @@ var PAGE_VERSION = "20261230e";
       if(typeof playRainAlertTest === "function") playRainAlertTest();
     }, 600);
   }
+  function checkNewsRefetch(cfg){
+    /* News refetch trigger: "newsRefetch" epoch ms in config.json;
+       fresh (<10 min), not-yet-seen value forces an immediate
+       news refetch on next 10s config poll (2026-12-30 request).
+       Source is not pinned: fetchNews races/falls back across
+       routes and takes whichever lands. Stored in localStorage
+       so reloads do not replay it. */
+    var at = +cfg.newsRefetch || 0;
+    if(!at) return;
+    var seen = 0;
+    try{ seen = +localStorage.getItem("kaoruNewsRefetchSeen") || 0; }catch(e){}
+    if(at <= seen) return;
+    try{ localStorage.setItem("kaoruNewsRefetchSeen", String(at)); }catch(e){}
+    if(Date.now() - at > 10*60000) return;
+    if(typeof fetchNews === "function") fetchNews(true);
+  }
   function pollVersion(){
     fetch(CONFIG_URL + "?t=" + Date.now(), {cache:"no-store"})
       .then(function(r){ return r.ok ? r.json() : null; })
@@ -630,6 +646,7 @@ var PAGE_VERSION = "20261230e";
         checkAnnounce(cfg);
         checkRadarTest(cfg);
         checkRainAlertTest(cfg);
+        checkNewsRefetch(cfg);
         if(!cfg.version || cfg.version === PAGE_VERSION) return;
         var key = "kaoruReload_" + cfg.version, last = 0;
         try{ last = +sessionStorage.getItem(key) || 0; }catch(e){}
@@ -1050,7 +1067,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.11.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.11.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12801,15 +12818,15 @@ function startNewsRotation(){
 }
 function stopNewsRotation(){ clearInterval(newsTimer); newsTimer = null; }
 var newsFetchBusy = false, lastNewsFetchAt = 0;
-function fetchNews(){
+function fetchNews(force){
   /* 5-min cycle (was 15, 2026-12-30 request for sooner news).
      Guard against overlap with the 20s/40s empty-category
      retries and skip while hidden, so phone+TV do not pile
      requests onto the CORS proxy (429 seen 2026-12-30). */
   if(!DUMMY){
     if(newsFetchBusy) return;
-    if(document.hidden && lastNewsFetchAt) return;
-    if(lastNewsFetchAt && Date.now()-lastNewsFetchAt < 4*60000) return;
+    if(!force && document.hidden && lastNewsFetchAt) return;
+    if(!force && lastNewsFetchAt && Date.now()-lastNewsFetchAt < 4*60000) return;
     newsFetchBusy = true; lastNewsFetchAt = Date.now();
     /* safety release if a path never reaches saveNews */
     setTimeout(function(){ newsFetchBusy = false; }, 3*60000);
