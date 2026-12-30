@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.27.0</div>
+  <div id="patchMark">Version 1.27.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -2180,7 +2180,13 @@ if(TV){
       }
       djEnsureFrame();
       if(djSrc === wantSrc){ djCheckDedupe(); return; }
-      djSrc = wantSrc; djReady = false; djVideoId = "";
+      djSrc = wantSrc; djReady = false;
+      /* Queue preload is a single-video embed: its id is known
+         before infoDelivery reports it. Recording it now lets
+         priming / fade-readiness / comment prefetch start at
+         once instead of waiting for the first info report
+         (2026-12-31 report: next is slow, DJ fade broken). */
+      djVideoId = ytQueueMode() ? ytQueueNextId() : "";
       djState = -1; djWantPause = true; djDedupedFor = "";
       djCurrentTime = 0; djPrimed = false; djSkipCount = 0;
       djLoadAt = Date.now(); djStateAt = djLoadAt;
@@ -2189,6 +2195,7 @@ if(TV){
       djFrame.style.opacity = "0";
       djFrame.style.visibility = "visible";
       djFrame.src = wantSrc;
+      if(djVideoId) nicoPrefetch(djVideoId);
     }
     function djReadyToFade(allowRecent){
       if(!(ytDj && youtubeActive && ytIsPlaylist() &&
@@ -2198,7 +2205,17 @@ if(TV){
       /* Settled preload only (playing/paused, not buffering):
          fading into a still-loading preload is the "next
          sometimes inserts loading" report. */
-      if(djState !== 1 && djState !== 2) return false;
+      if(djState !== 1 && djState !== 2){
+        /* Queue mode: the preload is exactly the next song, so
+           a buffering/cued preload may still take the fade --
+           djStartFade holds the volume ramp until its clock
+           really advances, and aborts back if it never does.
+           Refusing here made "next" sit silent for the whole
+           pending wait while the preload finished loading. */
+        if(!(ytQueueMode() && djVideoId === ytQueueNextId() &&
+             (djState === 3 || djState === 5 || djState === -1)))
+          return false;
+      }
       /* Not a recent repeat (unless skips are exhausted or the
          front song already ended and waiting would leave a
          gap): "next" queues until dedupe lands a clean pick. */
@@ -2243,13 +2260,22 @@ if(TV){
         }
         djMaybePreload();
         djStartFade(djPendingFadeMs, djPendingAllowRecent);
-      }, 250);
+      }, 150);
     }
     function djQueueNext(){
       if(!(ytDj && youtubeActive && ytIsPlaylist() && ytFrame))
         return false;
-      djArmPendingNext(1500, false, 15000, true);
-      djStartFade(1500);
+      /* No preload in flight at all (just loaded / just
+         switched): waiting would only delay the press, so let
+         the handler advance the queue immediately. A preload
+         that exists gets a short grace to take the fade --
+         the old 15s wait read as "next does nothing". */
+      if(ytQueueMode() && !djFading &&
+         (!djFrame || !djSrc || !djVideoId) &&
+         !djReadyToFade()) return false;
+      djArmPendingNext(1200, false,
+        ytQueueMode() ? 5000 : 8000, true);
+      djStartFade(1200);
       return true;
     }
     function djFinishFade(oldFrame, incFrame){
@@ -2300,18 +2326,26 @@ if(TV){
       djCommand("mute"); djCommand("setVolume", [0]);
       djCommand("setPlaybackQuality", ["hd720"]);
       if(ytQueueMode()){
-        /* Old front reloads as the exact next queue video.
-           The frame load listeners check element identity,
-           so reloading the swapped frame is safe. */
+        /* Old front cues the exact next queue video in its
+           already-loaded player. Reloading the whole embed
+           here (old behaviour) took seconds, competed with
+           the song now playing, and often was still loading
+           when "next" was pressed or the song ended -- the
+           DJ fade then never happened. cueVideoById is near
+           instant and the player stays ready. */
         var qNext = ytQueueNextId();
         if(qNext){
           djSrc = ytAddParams(ytQueueEmbed(qNext));
-          oldFrame.src = djSrc;
+          djReady = true; djVideoId = qNext; djState = 5;
+          djCommand("cueVideoById", [qNext]);
+          djApplySettings();
+          nicoPrefetch(qNext);
         } else {
           djSrc = "";
           oldFrame.removeAttribute("src");
         }
       } else {
+        djReady = true;
         djCommand("nextVideo");
         djSrc = ytCurrentSrc;
       }
@@ -2369,7 +2403,12 @@ if(TV){
           var qNext2 = ytQueueNextId();
           if(qNext2){
             djSrc = ytAddParams(ytQueueEmbed(qNext2));
-            incFrame.src = djSrc;
+            djReady = true; djVideoId = qNext2; djState = 5;
+            djWantPause = true; djPrimed = false;
+            djLoadAt = Date.now(); djStateAt = djLoadAt;
+            djCommand("cueVideoById", [qNext2]);
+            djApplySettings();
+            nicoPrefetch(qNext2);
           } else { djSrc = ""; incFrame.removeAttribute("src"); }
         } else djCommand("nextVideo");
       }
@@ -2380,7 +2419,12 @@ if(TV){
         if(djCurrentTime > lastDjTime + 0.25){
           lastDjTime = djCurrentTime; lastProgress = now;
         }
-        var playing = djState === 1 && now - lastProgress < 2500;
+        /* infoDelivery currentTime can lag the real start;
+           state=playing alone is enough once a moment has
+           passed, otherwise the ramp (and the audible next
+           song) waits on a report, not on the music. */
+        var playing = djState === 1 &&
+          (now - lastProgress < 2500 || now - waitT0 > 700);
         if(!rampStarted){
           if(playing) rampStarted = true;
           else if(now - waitT0 > 5000){ abortFade(); return; }
@@ -2401,7 +2445,7 @@ if(TV){
           clearInterval(djFadeTimer); djFadeTimer = null;
           djFinishFade(oldFrame, incFrame);
         }
-      }, 100);
+      }, 50);
       return true;
     }
     function djHandle(d){
@@ -2412,7 +2456,15 @@ if(TV){
         djCommand("mute");
         djCommand("setPlaybackQuality", ["hd720"]);
         djApplySettings();
-        if(djWantPause) djCommand("pauseVideo");
+        if(djWantPause && ytQueueMode() && djVideoId &&
+           djVideoId === ytQueueNextId() && !djPrimed){
+          /* Buffer the start right away instead of pausing
+             unbuffered and waiting for an info report to
+             prime: the fade entry then plays at once. */
+          djPrimed = true; djPrimeAt = Date.now();
+          djCommand("mute"); djCommand("setVolume", [0]);
+          djCommand("playVideo");
+        } else if(djWantPause) djCommand("pauseVideo");
         djCheckDedupe();
         return;
       }
@@ -2456,7 +2508,7 @@ if(TV){
           djCommand("playVideo");
         }
         if(djWantPause && !djFading && info.playerState === 1){
-          if(!djPrimed || djCurrentTime >= 0.8 ||
+          if(!djPrimed || djCurrentTime >= 1.2 ||
              (djPrimeAt && Date.now() - djPrimeAt > 5000))
             djCommand("pauseVideo");
         }
@@ -2475,10 +2527,10 @@ if(TV){
        preload embed after repeated failures. */
     function djRecoverPreload(){
       var now = Date.now();
-      if(djFading || now - djRecoverAt < 6000) return;
+      if(djFading || now - djRecoverAt < 10000) return;
       djRecoverAt = now; djRecoverCount++;
       djWantPause = true; djPrimed = false;
-      if(ytQueueMode() && djRecoverCount >= 3){
+      if(ytQueueMode() && djRecoverCount >= 5){
         /* Repeatedly stuck on the exact next: it is likely
            unavailable -- drop it and preload the following. */
         ytQueueDropNext();
@@ -2505,9 +2557,15 @@ if(TV){
         djBadVideoId = djVideoId;
         djState = -1; djStateAt = now;
         djCommand("mute");
-        if(ytQueueMode()){
-          /* Single-video embed has no nextVideo: reload it. */
-          djReady = false; djVideoId = "";
+        if(ytQueueMode() && djReady && ytQueueNextId()){
+          /* Re-cue in the loaded player; a full embed reload
+             restarted the very loading that was slow. */
+          djVideoId = ytQueueNextId(); djState = 5;
+          djPrimed = false; djLoadAt = now; djVideoAt = 0;
+          djCommand("cueVideoById", [djVideoId]);
+          djApplySettings();
+        } else if(ytQueueMode()){
+          djReady = false; djVideoId = ytQueueNextId();
           djLoadAt = now; djVideoAt = 0;
           if(djFrame && djSrc) djFrame.src = djSrc;
         } else djCommand("nextVideo");
@@ -2520,12 +2578,15 @@ if(TV){
       if(!djFrame || !djSrc) return;
       var now = Date.now();
       if(!djReady){
-        if(djLoadAt && now - djLoadAt > 12000)
+        if(djLoadAt && now - djLoadAt > 20000)
           djRecoverPreload();
         return;
       }
       if(djState !== 1 && djState !== 2){
-        if(now - Math.max(djStateAt, djLoadAt, djVideoAt) > 7000)
+        /* A slow-buffering preload is not a dead one: the old
+           7s threshold reloaded it mid-load, so it never
+           became fade-ready and songs got dropped. */
+        if(now - Math.max(djStateAt, djLoadAt, djVideoAt) > 15000)
           djRecoverPreload();
         return;
       }
@@ -2550,9 +2611,9 @@ if(TV){
           djPrimed = true;
           djCommand("mute"); djCommand("playVideo");
         }
-        if(rem <= 6.5 && rem > 0){
+        if(rem <= 7 && rem > 0){
           var fadeMs = Math.max(800, Math.min(5000, rem * 1000));
-          djArmPendingNext(fadeMs, true, 12000);
+          djArmPendingNext(fadeMs, true, 9000);
           djStartFade(fadeMs, true);
         }
       }
@@ -3311,7 +3372,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.27.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.27.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
