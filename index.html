@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.29.1</div>
+  <div id="patchMark">Version 1.29.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231u";
+var PAGE_VERSION = "20261231v";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -945,7 +945,7 @@ if(TV){
     'disableRemotePlayback controlsList="nofullscreen noremoteplayback" ' +
     'title="テレビ映像"></video>' +
     '<div id="ytStatus">映像を読み込み中…</div>' +
-    '<div id="djBadge">DJ</div>' +
+    '<div id="djBadge">MIX</div>' +
     '<div id="nicoBadge">FLOAT</div>' +
     '<div id="nicoLayer"></div>' +
     '<div id="remoteToast"></div>' +
@@ -3429,7 +3429,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.29.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.29.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
