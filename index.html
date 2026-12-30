@@ -388,8 +388,12 @@
   body.tv #tap { right:520px; top:auto; bottom:10px; font-size:16px;
     padding:5px 14px; }
   body.tv #voiceCredit { right:48px; bottom:6px; font-size:16px; line-height:1.2; }
-  body.tv #ytBox { left:24px; top:112px; width:1440px; height:810px; }
-  body.tv #ytBox video, body.tv #ytBox iframe { width:1440px; height:810px; }
+  /* Video a bit bigger, edges aligned (2026-12-31, Tetsuki):
+     right edge flush with the right column's left line
+     (24+1464=1488) and bottom edge flush with the weekly
+     row's bottom line (108+824=932). */
+  body.tv #ytBox { left:24px; top:108px; width:1464px; height:824px; }
+  body.tv #ytBox video, body.tv #ytBox iframe { width:1464px; height:824px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -654,7 +658,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.22.2</div>
+  <div id="patchMark">Version 1.22.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -669,7 +673,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230al";
+var PAGE_VERSION = "20261231a";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -2421,7 +2425,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.22.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.22.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
