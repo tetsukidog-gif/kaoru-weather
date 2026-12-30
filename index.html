@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.10.4</div>
+  <div id="patchMark">Version 1.10.5</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230c";
+var PAGE_VERSION = "20261230d";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -988,7 +988,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.10.4 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.10.5 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12738,7 +12738,20 @@ function startNewsRotation(){
   }, 7000);
 }
 function stopNewsRotation(){ clearInterval(newsTimer); newsTimer = null; }
+var newsFetchBusy = false, lastNewsFetchAt = 0;
 function fetchNews(){
+  /* 5-min cycle (was 15, 2026-12-30 request for sooner news).
+     Guard against overlap with the 20s/40s empty-category
+     retries and skip while hidden, so phone+TV do not pile
+     requests onto the CORS proxy (429 seen 2026-12-30). */
+  if(!DUMMY){
+    if(newsFetchBusy) return;
+    if(document.hidden && lastNewsFetchAt) return;
+    if(lastNewsFetchAt && Date.now()-lastNewsFetchAt < 4*60000) return;
+    newsFetchBusy = true; lastNewsFetchAt = Date.now();
+    /* safety release if a path never reaches saveNews */
+    setTimeout(function(){ newsFetchBusy = false; }, 3*60000);
+  }
   if(DUMMY){
     var now = new Date(Date.now()-25*60000).toISOString();
     function dum(title, source, detail){
@@ -12867,6 +12880,7 @@ function fetchNews(){
     });
   }
   function saveNews(){
+    newsFetchBusy = false;
     var total = 0;
     NEWS_QUERIES.forEach(function(cq){ total += (merged[cq[0]]||[]).length; });
     merged = pruneNews(merged); lastNewsByCat = merged;
@@ -12881,7 +12895,7 @@ function fetchNews(){
       });
     }
   }
-  var jitter = Math.floor(Math.random()*4000);
+  var jitter = Math.floor(Math.random()*20000);
   order.forEach(function(cq, idx){
     setTimeout(function(){
       var p = cq[0]==="炎上" ? fetchEnjoRace() : fetchCategory(cq[0], cq[1]);
@@ -13291,7 +13305,7 @@ setInterval(tickClock, 250);
 setInterval(applyPeriod, 60000);
 setInterval(fetchWeather, 10*60000);
 setInterval(fetchRadar, 5*60000);
-setInterval(fetchNews, 15*60000);
+setInterval(fetchNews, 5*60000);
 setInterval(function(){ /* redraw graphs: window starts 3h ago */
   if(state.hourly){
     var rows = windowHourly(state.hourly);
