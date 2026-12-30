@@ -548,7 +548,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.10.1</div>
+  <div id="patchMark">Version 1.10.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -563,7 +563,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261229bw";
+var PAGE_VERSION = "20261230a";
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -988,7 +988,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.10.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.10.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -12399,10 +12399,13 @@ function filterNewsItems(cat, rawItems, maxAgeDays){
     } else if(usable(t, (cat==="ネット"||cat==="炎上"||cat==="ゴシップ"||cat==="福山") ? 72 : 40) &&
               !isWeatherForecast(t)) out.push(item);
   });
-  var maxAge = (maxAgeDays || (cat==="新店" ? 30 : 2)) * 24*3600*1000;
+  var capDays = cat==="新店" ? 30 : 2;
+  var maxAge = Math.min(maxAgeDays || capDays, capDays) * 24*3600*1000;
   out = out.filter(function(it){
     var t = pubTime(it.pub);
-    return !t || Date.now()-t <= maxAge;
+    /* Undated items used to pass forever and, once cached,
+       never aged out (25 Dec news still shown 30 Dec). */
+    return t && Date.now()-t <= maxAge && t <= Date.now()+3600000;
   });
   out.sort(function(a,b){ return pubTime(b.pub)-pubTime(a.pub); });
   return out.slice(0,8);
@@ -12513,7 +12516,7 @@ function fetchEnjoRace(){
         if(!r.ok) throw new Error("http " + r.status);
         return r.text();
       }).then(function(xml){
-        var items = filterNewsItems("炎上", parseRssItems(xml), 7);
+        var items = filterNewsItems("炎上", parseRssItems(xml), 2);
         if(items.length && !done){ done = true; resolve(items); return; }
         if(--left === 0 && !done) resolve([]);
       }).catch(function(){
@@ -12532,14 +12535,34 @@ function fetchNhkFallback(){
         var t = cleanTitle(items[i].getElementsByTagName("title")[0].textContent);
         var descEl = items[i].getElementsByTagName("description")[0];
         var pubEl = items[i].getElementsByTagName("pubDate")[0];
-        if(usable(t) && !isWeatherForecast(t)) out.push({title:t,
+        var pubT = pubEl ? pubTime(pubEl.textContent) : 0;
+        if(usable(t) && !isWeatherForecast(t) && pubT &&
+           Date.now()-pubT <= 2*24*3600*1000) out.push({title:t,
           source:"NHK", pub:pubEl ? pubEl.textContent : "",
           detail:detailOf(descEl ? descEl.textContent : "", t, "NHK")});
       }
       return out;
     }).catch(function(){ return []; });
 }
+function newsMaxAgeMs(cat){ return (cat==="新店" ? 30 : 2) * 24*3600*1000; }
+function pruneNews(byCat){
+  /* Single freshness gate for cache restore, seed items,
+     merged-over-cache renders and saving: anything older
+     than the category limit (2d, 新店 30d) or undated is
+     dropped, so a failed fetch shows 取得中 instead of
+     days-old headlines. Returns a new object. */
+  var out = {}, now = Date.now();
+  Object.keys(byCat||{}).forEach(function(cat){
+    out[cat] = (byCat[cat]||[]).filter(function(it){
+      if(!it || typeof it!=="object" || !it.title) return false;
+      var t = pubTime(it.pub);
+      return t && now-t <= newsMaxAgeMs(cat) && t <= now+3600000;
+    });
+  });
+  return out;
+}
 function renderNews(byCat){
+  if(!DUMMY) byCat = pruneNews(byCat);
   var seen = {}, cards = [];
   function take(cat){
     var list = byCat[cat] || [];
@@ -12753,8 +12776,10 @@ function fetchNews(){
      先に表示する。ライブ取得が成功すれば置き換わるし、
      失敗しても「取得中」のままにはならない。 */
   if(!merged["炎上"].length) merged["炎上"] = ENJO_SEED.slice();
+  merged = pruneNews(merged); lastNewsByCat = merged;
   renderNews(merged);
   function saveCache(){
+    merged = pruneNews(merged); lastNewsByCat = merged;
     try{ localStorage.setItem("kaoru-news-bycat", JSON.stringify(merged)); }catch(e){}
   }
   /* Staggered parallel starts (0.9s apart), NOT a sequential
@@ -12765,10 +12790,10 @@ function fetchNews(){
   function finishOne(){
     if(--pending > 0) return;
     var FALLBACK = {
-      "福山":["福山市 when:7d", 7],
-      "ネット":["ネット 話題 when:7d", 7],
-      "炎上":["炎上 when:7d", 7],
-      "ゴシップ":["芸能 (熱愛 OR ゴシップ OR スキャンダル) when:7d", 7]
+      "福山":["福山市 when:2d", 2],
+      "ネット":["ネット 話題 when:2d", 2],
+      "炎上":["炎上 when:2d", 2],
+      "ゴシップ":["芸能 (熱愛 OR ゴシップ OR スキャンダル) when:2d", 2]
     };
     var retryPending = 0;
     Object.keys(FALLBACK).forEach(function(cat, idx){
@@ -12795,10 +12820,10 @@ function fetchNews(){
      empty categories twice more, 20s/40s later, with alternate
      queries and the proxy order reversed. */
   var ALT_QUERIES = {
-    "炎上":["炎上 話題 when:3d","SNS 炎上 when:3d"],
-    "ネット":["ネット 話題 when:3d","SNS 話題 when:3d"],
-    "ゴシップ":["芸能 話題 when:3d","芸能 スキャンダル when:3d"],
-    "福山":["福山 when:3d","福山市 when:7d"]
+    "炎上":["炎上 話題 when:2d","SNS 炎上 when:2d"],
+    "ネット":["ネット 話題 when:2d","SNS 話題 when:2d"],
+    "ゴシップ":["芸能 話題 when:2d","芸能 スキャンダル when:2d"],
+    "福山":["福山 when:2d","福山市 when:2d"]
   };
   function retryEmpty(round){
     var empty = NEWS_QUERIES.filter(function(cq){
@@ -12809,7 +12834,7 @@ function fetchNews(){
     empty.forEach(function(cq, idx){
       setTimeout(function(){
         var alt = (ALT_QUERIES[cq[0]] || [])[round-1];
-        fetchCategory(cq[0], alt || cq[1], 0, alt ? 3 : undefined,
+        fetchCategory(cq[0], alt || cq[1], 0, alt ? 2 : undefined,
                       round % 2 === 1).then(function(items){
           if(items.length){
             merged[cq[0]] = items;
@@ -12823,6 +12848,9 @@ function fetchNews(){
   }
   function saveNews(){
     var total = 0;
+    NEWS_QUERIES.forEach(function(cq){ total += (merged[cq[0]]||[]).length; });
+    merged = pruneNews(merged); lastNewsByCat = merged;
+    total = 0;
     NEWS_QUERIES.forEach(function(cq){ total += (merged[cq[0]]||[]).length; });
     if(total >= 4){
       renderNews(merged);
@@ -12851,9 +12879,18 @@ function fetchNews(){
   });
 }
 var lastNewsByCat = {};
+setInterval(function(){
+  if(DUMMY) return;
+  var before = JSON.stringify(lastNewsByCat);
+  lastNewsByCat = pruneNews(lastNewsByCat);
+  if(JSON.stringify(lastNewsByCat) !== before){
+    try{ localStorage.setItem("kaoru-news-bycat", JSON.stringify(lastNewsByCat)); }catch(e){}
+    renderNews(lastNewsByCat);
+  }
+}, 5*60000);
 try{
   var cachedNews = JSON.parse(localStorage.getItem("kaoru-news-bycat")||"null");
-  if(cachedNews && !DUMMY){ if(!(cachedNews["炎上"]||[]).length) cachedNews["炎上"] = ENJO_SEED.slice(); lastNewsByCat = cachedNews; renderNews(cachedNews); }
+  if(cachedNews && !DUMMY){ if(!(cachedNews["炎上"]||[]).length) cachedNews["炎上"] = ENJO_SEED.slice(); cachedNews = pruneNews(cachedNews); lastNewsByCat = cachedNews; try{ localStorage.setItem("kaoru-news-bycat", JSON.stringify(cachedNews)); }catch(e){} renderNews(cachedNews); }
 }catch(e){}
 
 /* ---------- screen rotation (pattern B) ----------
