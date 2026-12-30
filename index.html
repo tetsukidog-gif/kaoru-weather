@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.30.0</div>
+  <div id="patchMark">Version 1.30.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231x";
+var PAGE_VERSION = "20261231y";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -896,13 +896,32 @@ if(/[?&]remote=1/.test(location.search)){
         checkRainAlertTest(cfg);
         checkNewsRefetch(cfg);
         if(!cfg.version || cfg.version === PAGE_VERSION) return;
-        var key = "kaoruReload_" + cfg.version, last = 0;
-        try{ last = +sessionStorage.getItem(key) || 0; }catch(e){}
-        /* Loop guard 45s (was 5 min: if a reload landed on a
-           stale cached copy, the page then sat on the old
-           version for 5 minutes and looked un-updated). */
-        if(Date.now() - last < 45000) return;
-        try{ sessionStorage.setItem(key, String(Date.now())); }catch(e){}
+        var key = "kaoruReload_" + cfg.version, last = 0, tries = 0;
+        try{
+          var saved = (sessionStorage.getItem(key) || "").split(":");
+          last = +saved[0] || 0; tries = +saved[1] || 0;
+        }catch(e){}
+        /* Loop guard (2026-12-31 reload bug): Version 1.29.3
+           shipped config "20261231w" but PAGE_VERSION stayed
+           "20261231v", so every reload landed on a page that
+           still disagreed with config and reloaded again
+           ~45s later, forever. Never spin like that: if this
+           page already arrived via a reload for this exact
+           version (_v=) and still mismatches, the deployed
+           files disagree -- wait 30 min between retries
+           (a fixing push changes the version, which
+           reloads immediately anyway).
+           Cap total tries per version too (3 quick, then
+           30 min), so a version mismatch or a stuck cache
+           can never turn into a visible reload loop. */
+        var arrivedFor = /[?&]_v=([^&]*)/.exec(location.search);
+        var alreadyTried = arrivedFor &&
+          decodeURIComponent(arrivedFor[1]) === cfg.version;
+        var waitMs = alreadyTried ? 30*60000
+          : (tries >= 3 ? 30*60000 : 45000);
+        if(Date.now() - last < waitMs) return;
+        try{ sessionStorage.setItem(key,
+          String(Date.now()) + ":" + (tries + 1)); }catch(e){}
         var q = location.search.replace(/^\?/, "").split("&").filter(function(p){
           return p && !/^(v|_v|_t)=/.test(p);
         });
@@ -3434,7 +3453,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.30.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.30.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
