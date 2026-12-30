@@ -297,7 +297,7 @@
   body.tv .newsBubble .headline { font-size:21px; line-height:1.12;
     -webkit-line-clamp:2; }
   /* week screen: graphs stacked in the right column */
-  body.tv #graphRow { margin-left:1476px; margin-right:24px; grid-template-columns:1fr;
+  body.tv #graphRow { margin-left:1500px; margin-right:24px; grid-template-columns:1fr;
     grid-template-rows:1fr 1fr; gap:14px; height:622px; }
   body.tv .graphCard { padding:10px 20px; overflow:hidden; }
   body.tv .graphCard h3 { font-size:30px; line-height:1.15; margin-bottom:4px; }
@@ -315,8 +315,8 @@
   #weekRowRain { display:none; }
   body.tv #weekRow, body.tv #weekRowRain { display:grid;
     grid-template-columns:repeat(7,1fr); gap:5px; }
-  body.tv #weekRow { position:absolute; left:1488px; bottom:8px;
-    width:396px; height:168px; margin:0; z-index:35; }
+  body.tv #weekRow { position:absolute; left:1512px; bottom:8px;
+    width:372px; height:168px; margin:0; z-index:35; }
   body.tv #weekRowRain { flex:none; width:100%; height:168px; }
   /* TV has no news page (2026-12-30, Tetsuki): news lives in
      the bottom ticker; the right column is weekly weather /
@@ -372,10 +372,10 @@
      column (x 1284..1872) instead of covering the video.
      Column is 588px wide: radar 336px tall keeps the canvas
      aspect, warning card takes the remaining ~334px. */
-  body.tv #rainLayout { margin-left:1476px; margin-right:24px;
+  body.tv #rainLayout { margin-left:1500px; margin-right:24px;
     display:flex; flex-direction:column; gap:12px; height:100%; }
   /* Radar 250 + warning (flex) + weekly 168 + gaps fits the
-     824px column; radar aspect 396/250 is also closer to the
+     824px column; radar aspect 372/250 is also closer to the
      1520x868 canvas than the old 336px height was. */
   body.tv #radarBigWrap { flex:none; height:250px; }
   body.tv #warnCard { flex:1; min-height:0; overflow:hidden;
@@ -388,10 +388,10 @@
   body.tv #tap { right:520px; top:auto; bottom:10px; font-size:16px;
     padding:5px 14px; }
   body.tv #voiceCredit { right:48px; bottom:6px; font-size:16px; line-height:1.2; }
-  /* Video a bit bigger, edges aligned (2026-12-31, Tetsuki):
-     right edge flush with the right column's left line
-     (24+1464=1488) and bottom edge flush with the weekly
-     row's bottom line (108+824=932). */
+  /* Video bottom edge aligned (2026-12-31, Tetsuki): the
+     right column is a bit narrower (372px, x1512..1884) so
+     a 24px gap sits between video (ends x1488) and column,
+     while the bottom edges stay flush (108+824=932). */
   body.tv #ytBox { left:24px; top:108px; width:1464px; height:824px; }
   body.tv #ytBox video, body.tv #ytBox iframe { width:1464px; height:824px; }
 
@@ -658,7 +658,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.22.3</div>
+  <div id="patchMark">Version 1.22.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -673,7 +673,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231a";
+var PAGE_VERSION = "20261231b";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -2425,7 +2425,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.22.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.22.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
