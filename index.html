@@ -634,6 +634,25 @@
   #tap { background:rgba(10,15,24,.52);
     box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 10px 28px rgba(0,0,0,.32); }
 
+
+  /* TV smoothness pass 2 (2026-12-31, Tetsuki: still stuttering):
+     the cast tab re-encodes the whole 1920x1080 frame, so anything
+     that repaints full-screen every frame steals the frame budget
+     from the ticker/comments. Aurora drift (a 1.36x-viewport layer
+     scaling forever), the 1640px blur(240px) glow with screen
+     blend, and backdrop-blur cards over that moving background
+     each forced full-screen recomposites. TV keeps the same
+     colours/layout with a static aurora, no glow, and near-opaque
+     cards instead of glass blur (same treatment the phone got). */
+  body.tv #bg::before { animation:none; }
+  body.tv #glow { display:none; }
+  body.tv #header, body.tv .newsMain, body.tv .newsBubble,
+  body.tv .dayCard, body.tv .graphCard, body.tv #tap {
+    backdrop-filter:none; -webkit-backdrop-filter:none; }
+  body.tv #header {
+    background:linear-gradient(180deg,rgba(10,15,24,.86),rgba(10,15,24,.52) 72%,rgba(10,15,24,0)); }
+  body.tv .screen { will-change:auto; }
+  .nicoComment { contain:layout paint style; }
 </style>
 </head>
 <body>
@@ -685,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.23.7</div>
+  <div id="patchMark">Version 1.23.8</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -700,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231j";
+var PAGE_VERSION = "20261231k";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1505,7 +1524,7 @@ if(TV){
       if(nicoForId && ytVideoId && nicoForId !== ytVideoId){
         nicoClear(); return;
       }
-      if(nicoLayerEl.childElementCount >= 18) return;
+      if(nicoLayerEl.childElementCount >= 12) return;
       var laneH = 56;
       var lanes = Math.max(3, Math.min(10,
         Math.floor((nicoLayerEl.clientHeight || 560) / laneH)));
@@ -1610,7 +1629,7 @@ if(TV){
         r < 0.14 ? 180 + Math.random() * 220 :
         r < 0.30 ? 1400 + Math.random() * 1100 :
         450 + Math.random() * 700;
-      if(nicoLayerEl && nicoLayerEl.childElementCount >= 12)
+      if(nicoLayerEl && nicoLayerEl.childElementCount >= 8)
         delay *= 1.9;
       nicoTimer = setTimeout(function(){
         nicoTimer = null;
@@ -2943,7 +2962,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.23.7 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.23.8 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -15349,14 +15368,24 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     var m = META[pose.clip];
     var k = BASE_H * (pose.sm||1) / m.unit;
     var flip = pose.flip !== !!m.flip;
-    v.style.display = "block";
-    v.style.width = (m.cw*k)+"px"; v.style.height = (m.ch*k)+"px";
-    v.style.left = pose.x+"px";
-    v.style.top = (GROUND+pose.feetOff*BASE_H/190)+"px";
-    v.style.transform = "scale("+(flip?-1:1)+",1) translate("+
-      (-m.ax*k)+"px,"+(-m.ay*k)+"px)";
-    v.style.opacity = opacity;
+    /* Transform-only placement (2026-12-31 stutter): writing
+       left/top/width/height every frame forced layout+paint of
+       the video element; translate3d is compositor-only. Size
+       only changes with clip/scale, so cache it. */
+    var sizeKey = pose.clip + "|" + k;
+    if(v._sizeKey !== sizeKey){
+      v._sizeKey = sizeKey;
+      v.style.left = "0px"; v.style.top = "0px";
+      v.style.width = (m.cw*k)+"px"; v.style.height = (m.ch*k)+"px";
+    }
+    if(v.style.display !== "block") v.style.display = "block";
+    v.style.transform = "translate3d("+pose.x+"px,"+
+      (GROUND+pose.feetOff*BASE_H/190)+"px,0) scale("+
+      (flip?-1:1)+",1) translate("+(-m.ax*k)+"px,"+(-m.ay*k)+"px)";
+    var op = Math.round(opacity*100)/100;
+    if(v._op !== op){ v._op = op; v.style.opacity = op; }
   }
+  var elsNames = Object.keys(els);
   var startAt = performance.now() - 1600, lastDrawAt = 0, lastNow = -1,
       lastResumeAt = 0, srcSetAt = {};
   function draw(nowMs){
@@ -15366,7 +15395,7 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
        position updates at 20fps are imperceptible at this size
        and cut main-thread + composite work by ~2/3. TV (PC
        cast) keeps full rate. */
-    if(!TV && nowMs - lastDrawAt < 50) return;
+    if(nowMs - lastDrawAt < (TV ? 33 : 50)) return;
     lastDrawAt = nowMs;
     /* Rain interrupt: radar/warning must stay unmissable, so
        kaoru steps aside on both phone and TV there. */
@@ -15376,7 +15405,9 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
        Phone keeps the aside (warning is full-screen there). */
     var aside = !TV && typeof curScreen !== "undefined" &&
       curScreen === 2;
-    layer.style.opacity = aside ? "0" : "1";
+    var layerOp = aside ? "0" : "1";
+    if(layer._op !== layerOp){ layer._op = layerOp;
+      layer.style.opacity = layerOp; }
     if(aside){
       if(cur && els[cur] && !els[cur].paused) els[cur].pause();
       if(prev && els[prev]){
@@ -15447,36 +15478,46 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
         prev = null; prevPose = null;
       }
     }
-    Object.keys(els).forEach(function(name){
+    elsNames.forEach(function(name){
       if(name !== cur && name !== prev && els[name].style.display !== "none"){
         els[name].style.display = "none"; els[name].style.opacity = "0";
         if(!els[name].paused) els[name].pause();
       }
     });
     lastPose = pose;
+    /* Shadow/bench/extra: transform-only, cached size/text
+       (left/top/textContent writes every frame were layout). */
     var sh = $("kaoruShadow");
-    sh.style.left = pose.x+"px";
-    sh.style.top = (GROUND+6)+"px";
-    sh.style.width = (META[pose.clip].shadow*BASE_H/265*(pose.sm||1))+"px";
-    sh.style.opacity = pose.hidden ? 0 : 0.8;
+    var shW = Math.round(META[pose.clip].shadow*BASE_H/265*(pose.sm||1));
+    if(sh._w !== shW){ sh._w = shW; sh.style.width = shW+"px";
+      sh.style.left = "0px"; sh.style.top = "0px"; }
+    sh.style.transform = "translate3d("+pose.x+"px,"+(GROUND+6)+
+      "px,0) translate(-50%,-50%)";
+    var shOp = pose.hidden ? 0 : 0.8;
+    if(sh._op !== shOp){ sh._op = shOp; sh.style.opacity = shOp; }
     var bench = $("kaoruBench");
-    bench.style.width = BASE_H+"px";
-    bench.style.height = (84*BASE_H/210)+"px";
-    bench.style.left = pose.x+"px";
-    bench.style.top = (GROUND+pose.feetOff*BASE_H/190+4)+"px";
-    bench.style.opacity = cur==="ride" ? fade : 0;
+    if(!bench._sized){ bench._sized = 1;
+      bench.style.width = BASE_H+"px";
+      bench.style.height = (84*BASE_H/210)+"px";
+      bench.style.left = "0px"; bench.style.top = "0px"; }
+    bench.style.transform = "translate3d("+pose.x+"px,"+
+      (GROUND+pose.feetOff*BASE_H/190+4)+"px,0) translateX(-50%)";
+    var bOp = cur==="ride" ? Math.round(fade*100)/100 : 0;
+    if(bench._op !== bOp){ bench._op = bOp; bench.style.opacity = bOp; }
     var ex = $("kaoruExtra");
     var txt = pose.extra ? (EXTRA_TEXT[pose.extra]||"") : "";
     if(pose.extra === "sleep")
       txt = ["Z","Z z","Z z z"][Math.floor(nowMs/900)%3];
-    ex.textContent = txt;
+    if(ex._txt !== txt){ ex._txt = txt; ex.textContent = txt;
+      ex.style.left = "0px"; ex.style.top = "0px"; }
     var exFade = pose.extra ? ease(clamp01((now-extraStart-0.07)/0.2)) : 0;
-    ex.style.opacity = exFade;
-    ex.style.left = (pose.x+55)+"px";
-    ex.style.top = (GROUND+pose.feetOff*BASE_H/190-
+    var eOp = Math.round(exFade*100)/100;
+    if(ex._op !== eOp){ ex._op = eOp; ex.style.opacity = eOp; }
+    ex.style.transform = "translate3d("+(pose.x+55)+"px,"+
+      (GROUND+pose.feetOff*BASE_H/190-
       (pose.clip==="sleep" ? BASE_H*.58 :
        pose.clip==="peek" ? BASE_H*.5 : BASE_H-10)+
-      (1-exFade)*6)+"px";
+      (1-exFade)*6)+"px,0) translate(-50%,-100%)";
   }
   requestAnimationFrame(draw);
 })();
