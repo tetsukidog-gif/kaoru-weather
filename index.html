@@ -86,7 +86,7 @@
   #screens { position:absolute; left:0; top:118px; width:2340px; height:892px;
     overflow:hidden; z-index:10; }
   .screen { position:absolute; inset:0; padding:14px 48px 10px;
-    transition:transform .65s cubic-bezier(.45,.05,.25,1), opacity .65s ease;
+    transition:transform .35s cubic-bezier(.45,.05,.25,1), opacity .35s ease;
     will-change:transform,opacity; }
   .screen.offRight { transform:translateX(2340px); opacity:0; }
   .screen.offLeft  { transform:translateX(-2340px); opacity:0; }
@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.31.1</div>
+  <div id="patchMark">Version 1.31.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ab";
+var PAGE_VERSION = "20261231ac";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -2440,9 +2440,15 @@ if(TV){
       if(ytQueueMode() && !djFading &&
          (!djFrame || !djSrc || !djVideoId) &&
          !djReadyToFade()) return false;
-      djArmPendingNext(1200, false,
-        ytQueueMode() ? 5000 : 8000, true);
-      djStartFade(1200);
+      /* Screen switch felt slow (2026-12-31 report): the
+         picture now flips in ~0.35s (see djStartFade visual
+         ramp), the audio join is 900ms, and a not-ready
+         preload only gets 3s/5s grace before the plain
+         advance -- waiting with the old picture up read as
+         a slow switch. */
+      djArmPendingNext(900, false,
+        ytQueueMode() ? 3000 : 5000, true);
+      djStartFade(900);
       return true;
     }
     function djFinishFade(oldFrame, incFrame){
@@ -2594,7 +2600,7 @@ if(TV){
            passed, otherwise the ramp (and the audible next
            song) waits on a report, not on the music. */
         var playing = djState === 1 &&
-          (now - lastProgress < 2500 || now - waitT0 > 700);
+          (now - lastProgress < 2500 || now - waitT0 > 300);
         /* Song-end deadline (2026-12-31 report: tsunagi at
            natural end is bad). The ramp used to start only
            after the incoming song was confirmed playing and
@@ -2632,7 +2638,22 @@ if(TV){
           [Math.round(target * Math.cos(p * Math.PI / 2))]);
         djCommand("setVolume",
           [Math.round(target * Math.sin(p * Math.PI / 2))]);
-        incFrame.style.opacity = String(p);
+        /* Picture switches fast, audio keeps its join
+           (2026-12-31 "gamen no kirikawari osoi"): opacity
+           used to follow the audio ramp, so a 6.5s song-end
+           join blended two pictures for ~6.5s and NEXT took
+           the full 1.2s. Now the picture flips in 0.35s once
+           the incoming song is playing (manual NEXT), or in
+           ~1s around the audio midpoint (natural join).
+           Audio ramp above is unchanged. */
+        var vp;
+        /* Natural join: flip the picture in ~1s around the
+           audio midpoint (p .4-.55), not blended over the
+           whole 6.5s and not lagging behind the new song. */
+        if(endAt) vp = (p - 0.4) / 0.15;
+        else vp = rampElapsed / 350;
+        incFrame.style.opacity =
+          String(Math.max(0, Math.min(1, vp)));
         if(p >= 1){
           clearInterval(djFadeTimer); djFadeTimer = null;
           djFinishFade(oldFrame, incFrame);
@@ -3662,7 +3683,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.31.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.31.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
