@@ -577,7 +577,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.16.0</div>
+  <div id="patchMark">Version 1.16.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -592,7 +592,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230q";
+var PAGE_VERSION = "20261230r";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1353,7 +1353,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.16.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.16.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -13675,7 +13675,7 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
       (-m.ax*k)+"px,"+(-m.ay*k)+"px)";
     v.style.opacity = opacity;
   }
-  var startAt = performance.now(), lastDrawAt = 0;
+  var startAt = performance.now(), lastDrawAt = 0, lastNow = -1;
   function draw(nowMs){
     requestAnimationFrame(draw);
     /* Old-phone lite: pose/style writes at ~20fps instead of
@@ -13691,18 +13691,30 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     layer.style.opacity = aside ? "0" : "1";
     if(aside){
       if(cur && els[cur] && !els[cur].paused) els[cur].pause();
+      if(prev && els[prev]){
+        els[prev].style.display = "none"; els[prev].style.opacity = "0";
+        if(!els[prev].paused) els[prev].pause();
+        prev = null; prevPose = null;
+      }
+      lastNow = -1;
       return;
     }
     var now = (nowMs - startAt)/1000;
+    var stalled = lastNow >= 0 && now - lastNow > 0.5;
+    lastNow = now;
     var pose = poseAt(now);
     if(pose.remain < 2) ensureSrc(pose.nextClip);
     if(pose.clip !== cur){
-      prev = cur; prevPose = lastPose;
+      prev = stalled ? null : cur; prevPose = stalled ? null : lastPose;
+      if(stalled && cur && els[cur]){
+        els[cur].style.display = "none"; els[cur].style.opacity = "0";
+        if(!els[cur].paused) els[cur].pause();
+      }
       cur = pose.clip; fadeStart = now;
       ensureSrc(cur);
       playClip(els[cur], true);
     }
-    var fade = ease(clamp01((now-fadeStart)/0.3));
+    var fade = ease(clamp01((now-fadeStart)/0.18));
     if(pose.extra !== curExtra){ curExtra = pose.extra; extraStart = now; }
     var v = els[cur];
     if(cur==="walk" || cur==="run"){
@@ -13717,13 +13729,23 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     place(v, pose, (pose.hidden || seekPending(v)) ? 0 : fade);
     if(prev && prev !== cur){
       var pv = els[prev];
-      if(fade < 1 && prevPose) place(pv, prevPose, 1-fade);
+      if(fade < 1 && prevPose){
+        var pp = {clip:prevPose.clip, x:pose.x, flip:prevPose.flip,
+          feetOff:pose.feetOff, sm:prevPose.sm};
+        place(pv, pp, 1-fade);
+      }
       else{
         pv.style.display = "none"; pv.style.opacity = "0";
         if(!pv.paused) pv.pause();
         prev = null; prevPose = null;
       }
     }
+    Object.keys(els).forEach(function(name){
+      if(name !== cur && name !== prev && els[name].style.display !== "none"){
+        els[name].style.display = "none"; els[name].style.opacity = "0";
+        if(!els[name].paused) els[name].pause();
+      }
+    });
     lastPose = pose;
     var sh = $("kaoruShadow");
     sh.style.left = pose.x+"px";
