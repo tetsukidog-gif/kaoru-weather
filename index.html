@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.28.0</div>
+  <div id="patchMark">Version 1.28.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231r";
+var PAGE_VERSION = "20261231s";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1991,6 +1991,7 @@ if(TV){
         djLastInfoAt = 0, djProgressAt = 0, djRecoverAt = 0,
         djRecoverCount = 0, djBadVideoId = "",
         djPendingNextUntil = 0, djPendingFadeMs = 1500,
+        djPendingEndAt = 0,
         djPendingAllowRecent = false,
         ytCurrentSrc = "", ytVideoId = "", ytDuration = 0,
         ytCurrentTime = 0;
@@ -2138,7 +2139,7 @@ if(TV){
       djLoadAt = 0; djStateAt = 0; djVideoAt = 0;
       djLastInfoAt = 0; djProgressAt = 0; djRecoverAt = 0;
       djRecoverCount = 0; djBadVideoId = "";
-      djPendingNextUntil = 0;
+      djPendingNextUntil = 0; djPendingEndAt = 0;
       if(djFrame){
         djCommand("pauseVideo"); djCommand("mute");
         djFrame.removeAttribute("src");
@@ -2235,7 +2236,7 @@ if(TV){
        there is no gap -- then crossfade. Only on timeout fall
        back to a plain next. */
     var djNextTimer = null;
-    function djArmPendingNext(ms, allowRecent, waitMs, extend){
+    function djArmPendingNext(ms, allowRecent, waitMs, extend, endAt){
       /* Auto/ended callers fire repeatedly; only a manual
          press may extend the deadline, otherwise a broken
          preload would postpone the plain-next fallback
@@ -2243,23 +2244,25 @@ if(TV){
       if(djPendingNextUntil && !extend) return;
       djPendingFadeMs = ms;
       djPendingAllowRecent = !!allowRecent;
+      if(endAt) djPendingEndAt = endAt;
       djPendingNextUntil = Math.max(djPendingNextUntil,
         Date.now() + waitMs);
       if(djNextTimer) return;
       djNextTimer = setInterval(function(){
         if(!ytDj || !youtubeActive || !ytIsPlaylist()){
           clearInterval(djNextTimer); djNextTimer = null;
-          djPendingNextUntil = 0; return;
+          djPendingNextUntil = 0; djPendingEndAt = 0; return;
         }
         if(djFading) return;
         if(Date.now() > djPendingNextUntil){
           clearInterval(djNextTimer); djNextTimer = null;
-          djPendingNextUntil = 0;
+          djPendingNextUntil = 0; djPendingEndAt = 0;
           if(!ytQueueAdvance()) ytCommand("nextVideo");
           return;
         }
         djMaybePreload();
-        djStartFade(djPendingFadeMs, djPendingAllowRecent);
+        djStartFade(djPendingFadeMs, djPendingAllowRecent,
+          djPendingEndAt);
       }, 150);
     }
     function djQueueNext(){
@@ -2279,7 +2282,7 @@ if(TV){
       return true;
     }
     function djFinishFade(oldFrame, incFrame){
-      djFading = false; djPendingNextUntil = 0;
+      djFading = false; djPendingNextUntil = 0; djPendingEndAt = 0;
       if(djNextTimer){ clearInterval(djNextTimer);
         djNextTimer = null; }
       ytFrame = incFrame; djFrame = oldFrame;
@@ -2304,7 +2307,7 @@ if(TV){
          (old song's kept flowing / long delay). Cache from the
          preload prefetch makes it start at once. */
       nicoOnVideo();
-      ytDuration = 0; ytCurrentTime = 0;
+      ytDuration = 0; ytCurrentTime = djCurrentTime;
       ytLastTime = -1; ytLastProgressAt = Date.now();
       ytPlayerState = 1; ytStallStage = 0;
       /* Old front becomes the next preload. Do NOT reload the
@@ -2351,7 +2354,7 @@ if(TV){
       }
       if(!ytAudible) scheduleYtUnmute();
     }
-    function djStartFade(ms, allowRecent){
+    function djStartFade(ms, allowRecent, endAt){
       if(!djReadyToFade(allowRecent)) return false;
       djFading = true; djWantPause = false;
       /* The incoming song is taking over now: old comments go
@@ -2372,7 +2375,7 @@ if(TV){
          start, and seeking forced a rebuffer so the next song
          entered late (tempo lag). Only seek if it somehow
          drifted well into the song. */
-      if(djCurrentTime > 2) djCommand("seekTo", [0, true]);
+      if(djCurrentTime > 0.8) djCommand("seekTo", [0, true]);
       djCommand("playVideo");
       /* Wait until the incoming song is really playing AND its
          clock is advancing before ramping. The old fixed cap
@@ -2425,21 +2428,43 @@ if(TV){
            song) waits on a report, not on the music. */
         var playing = djState === 1 &&
           (now - lastProgress < 2500 || now - waitT0 > 700);
+        /* Song-end deadline (2026-12-31 report: tsunagi at
+           natural end is bad). The ramp used to start only
+           after the incoming song was confirmed playing and
+           then run its full length, so it finished after the
+           front song had already ended into silence. Now the
+           ramp is anchored to the front song's end: it
+           catches up if the start was slow and completes
+           about a second before the end. If the front song
+           ends before the incoming one starts, fade in by
+           wall clock instead of holding silence. */
+        var pastEnd = endAt && now > endAt;
         if(!rampStarted){
-          if(playing) rampStarted = true;
+          if(playing || pastEnd) rampStarted = true;
           else if(now - waitT0 > 5000){ abortFade(); return; }
           else return;
-        } else if(playing){
+        } else if(playing || pastEnd){
           rampElapsed += dt; stallSince = 0;
         } else {
           if(!stallSince) stallSince = now;
           if(now - stallSince > 6000){ abortFade(); return; }
           return;
         }
+        if(pastEnd && !playing && now - endAt > 5000){
+          abortFade(); return;
+        }
         var p = Math.min(1, rampElapsed / ms);
+        if(endAt){
+          var pEnd = 1 - (endAt - 1000 - now) / ms;
+          if(pEnd > p) p = Math.min(1, pEnd);
+        }
         var target = ytVolume();
-        ytCommand("setVolume", [Math.round(target * (1 - p))]);
-        djCommand("setVolume", [Math.round(target * p)]);
+        /* Equal-power crossfade: linear ramps dip in the
+           middle, which reads as a gap at the join. */
+        ytCommand("setVolume",
+          [Math.round(target * Math.cos(p * Math.PI / 2))]);
+        djCommand("setVolume",
+          [Math.round(target * Math.sin(p * Math.PI / 2))]);
         incFrame.style.opacity = String(p);
         if(p >= 1){
           clearInterval(djFadeTimer); djFadeTimer = null;
@@ -2494,7 +2519,7 @@ if(TV){
           djCurrentTime = info.currentTime;
         }
         /* Prime early (not just 15s before the end): a clean,
-           settled preload plays muted until ~0.8s so its start
+           settled preload plays muted until ~0.5s so its start
            is buffered whenever "next" is pressed. Pausing the
            instant it starts (old behaviour) left it unbuffered
            and the fade entry loaded instead. */
@@ -2508,8 +2533,8 @@ if(TV){
           djCommand("playVideo");
         }
         if(djWantPause && !djFading && info.playerState === 1){
-          if(!djPrimed || djCurrentTime >= 1.2 ||
-             (djPrimeAt && Date.now() - djPrimeAt > 5000))
+          if(!djPrimed || djCurrentTime >= 0.5 ||
+             (djPrimeAt && Date.now() - djPrimeAt > 3000))
             djCommand("pauseVideo");
         }
         if(djClean && djPrimed && info.playerState === 2){
@@ -2596,13 +2621,15 @@ if(TV){
     }
     setInterval(function(){
       djWatchPreload();
-      if(!djReadyToFade()) return;
+      if(!ytDj || !youtubeActive || !ytIsPlaylist() || djFading)
+        return;
       /* Phantom-next guard: duration/currentTime can briefly
          belong to different songs right after a change, making
          rem look tiny mid-song. Only fade on fresh reports
-         (>15s into the song, info <2.5s old). */
+         (>15s into the song, info <4s old, actually playing). */
       if(ytDuration > 20 && ytCurrentTime > 15 &&
-         Date.now() - ytLastProgressAt < 2500){
+         ytPlayerState === 1 &&
+         Date.now() - ytLastProgressAt < 4000){
         var rem = ytDuration - ytCurrentTime;
         /* Prime the preload ~15s out if it never actually
            played: a muted play/pause cycle makes YouTube
@@ -2611,13 +2638,24 @@ if(TV){
           djPrimed = true;
           djCommand("mute"); djCommand("playVideo");
         }
-        if(rem <= 7 && rem > 0){
-          var fadeMs = Math.max(800, Math.min(5000, rem * 1000));
-          djArmPendingNext(fadeMs, true, 9000);
-          djStartFade(fadeMs, true);
+        /* Arm ~10s out, start the join ~8s out with a 6.5s fade anchored to
+           the song end (completes ~1s before it). The old
+           rem<=7 trigger plus start-confirmation wait often
+           finished after the song ended. Arm the pending
+           next even if the preload is not ready yet, with a
+           deadline just past the end, so a broken preload
+           falls back at the end instead of 9-12s of silence
+           after it (2026-12-31 report). */
+        if(rem <= 10 && rem > 0){
+          var fadeMs = Math.max(1500,
+            Math.min(6500, (rem - 1) * 1000));
+          var endAt = Date.now() + rem * 1000;
+          djArmPendingNext(fadeMs, true,
+            rem * 1000 + 2500, false, endAt);
+          if(rem <= 8) djStartFade(fadeMs, true, endAt);
         }
       }
-    }, 500);
+    }, 250);
     function setYtAudible(on){
       ytAudible = !!on;
       try{ window.__kaoruYtAudible = ytAudible && youtubeActive; }catch(e){}
@@ -2691,6 +2729,10 @@ if(TV){
         if(info.videoData && info.videoData.video_id &&
            info.videoData.video_id !== ytVideoId){
           ytVideoId = info.videoData.video_id;
+          ytDuration = (typeof info.duration === "number" &&
+            info.duration > 0) ? info.duration : 0;
+          ytCurrentTime = (typeof info.currentTime === "number")
+            ? info.currentTime : 0;
           nicoOnVideo();
           if(ytFreshPending) ytMaybeFreshSkip();
           else { ytNoteRecent(ytVideoId); djCheckDedupe();
@@ -2699,8 +2741,11 @@ if(TV){
         if(info.playerState === 0 && ytIsPlaylist() &&
            (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
           if(ytDj){
-            djArmPendingNext(800, true, 12000);
-            djStartFade(800, true);
+            /* Already ended: give the preload only a short
+               grace, then advance -- the old 12s wait was
+               plain silence at the join. */
+            djArmPendingNext(800, true, 3500, false, Date.now());
+            djStartFade(800, true, Date.now());
           } else ytQueueAdvance();
         }
         if(info.playerState === 1) djMaybePreload();
@@ -3377,7 +3422,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.28.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.28.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
