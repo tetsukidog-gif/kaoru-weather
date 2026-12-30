@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.23.9</div>
+  <div id="patchMark">Version 1.24.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231l";
+var PAGE_VERSION = "20261231m";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3034,7 +3034,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.23.9 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.24.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -15365,6 +15365,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     seg("wave", X(.16), X(.16), 0, 4.0, false),
     seg("walk", X(.16), X(.46), WS, 0, false),
     seg("polish", X(.46), X(.46), 0, 7.0, false, 0, "sparkle"),
+    seg("wave", X(.46), X(.46), 0, TV ? 12.0 : 0.01, false, 0,
+      TV ? "dance" : null, !TV),
     seg("run", X(.46), X(.78), RS, 0, false),
     seg("trip", X(.78), X(.78), 0, 10.0, false),
     seg("walk", X(.78), X(.58), WS, 0, true),
@@ -15378,6 +15380,24 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
   ];
   var LOOP_T = 0;
   SEGS.forEach(function(g){ LOOP_T += g.dur; });
+  /* Dance (2026-12-31, Tetsuki: "kaoru odotte hoshii na tv"):
+     no dance clip exists, so the wave clip gets steps: side-to-
+     side sway, a bounce on every beat (120bpm), body tilt, a
+     mirror turn every 4 beats and music notes. Feet leave the
+     ground only by the bounce; size stays constant apart from
+     a tiny beat pulse. */
+  function dancePose(baseX, t, baseFlip){
+    var beat = t*2;                       /* 120bpm */
+    var sway = Math.sin(Math.PI*beat);
+    var turn = Math.floor(beat/4) % 2 === 1;
+    return {
+      x: baseX + 46*sway,
+      flip: turn !== !!baseFlip,
+      feetOff: -15*Math.abs(Math.sin(Math.PI*beat)),
+      sm: 1 + 0.025*Math.sin(2*Math.PI*beat),
+      rot: 7*sway
+    };
+  }
   function poseAt(t){
     t = ((t % LOOP_T) + LOOP_T) % LOOP_T;
     for(var i=0;i<SEGS.length;i++){
@@ -15386,7 +15406,15 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
         var u = g.dur ? clamp01(t/g.dur) : 1;
         var x = (g.clip==="walk" || g.clip==="run")
           ? lerp(g.x0, g.x1, travel(u,0.08)) : g.x0;
-        var feetOff = g.feetOff, sm = 1, extra = g.extra;
+        var feetOff = g.feetOff, sm = 1, extra = g.extra, rot = 0;
+        if(extra === "dance"){
+          var dp = dancePose(x, t, g.flip);
+          x = dp.x; feetOff = dp.feetOff; sm = dp.sm;
+          rot = dp.rot; extra = "dance";
+          return {clip:"wave",x:x,flip:dp.flip,feetOff:feetOff,
+            sm:sm,rot:rot,extra:extra,hidden:false,
+            remain:g.dur-t,nextClip:"run"};
+        }
         if(g.clip==="trip"){
           /*素材内部ズーム逆補正 (as before): standing 1 -> prone .58 */
           sm = t<2.2 ? 1 : t<3.8 ? lerp(1,0.58,ease((t-2.2)/1.6)) : 0.58;
@@ -15406,7 +15434,7 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     }
   }
   var EXTRA_TEXT = {stars:"✦ ✦ ✦", sparkle:"✦ ✦", sleep:"Z z z",
-    anger:"💢", trip:"!"};
+    anger:"💢", trip:"!", dance:"♪ ♫ ♪"};
   var els = {}, cur = null, prev = null, prevPose = null,
       fadeStart = 0, lastPose = null, curExtra = null, extraStart = 0;
   Object.keys(META).forEach(function(name){
@@ -15453,7 +15481,8 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     if(v.style.display !== "block") v.style.display = "block";
     v.style.transform = "translate3d("+pose.x+"px,"+
       (GROUND+pose.feetOff*BASE_H/190)+"px,0) scale("+
-      (flip?-1:1)+",1) translate("+(-m.ax*k)+"px,"+(-m.ay*k)+"px)";
+      (flip?-1:1)+",1) rotate("+((pose.rot||0)*(flip?-1:1))+
+      "deg) translate("+(-m.ax*k)+"px,"+(-m.ay*k)+"px)";
     var op = Math.round(opacity*100)/100;
     if(v._op !== op){ v._op = op; v.style.opacity = op; }
   }
@@ -15494,6 +15523,23 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
     var stalled = lastNow >= 0 && now - lastNow > 0.5;
     lastNow = now;
     var pose = poseAt(now);
+    /* While DJ music is audible on TV she dances continuously
+       (in place around wherever the choreography has her, so
+       no teleport); the periodic dance segment covers the
+       rest of the time. */
+    if(TV && window.__kaoruYtAudible){
+      var djOn = false;
+      try{ djOn = localStorage.getItem("kaoruYtDj") === "1"; }
+      catch(e){}
+      if(djOn){
+        var baseX = Math.max(240, Math.min(1320, pose.x));
+        var dp2 = dancePose(baseX, now, false);
+        pose = {clip:"wave", x:dp2.x, flip:dp2.flip,
+          feetOff:dp2.feetOff, sm:dp2.sm, rot:dp2.rot,
+          extra:"dance", hidden:false, remain:1,
+          nextClip:"wave"};
+      }
+    }
     if(pose.remain < 2) ensureSrc(pose.nextClip);
     if(pose.clip !== cur){
       prev = stalled ? null : cur; prevPose = stalled ? null : lastPose;
@@ -15541,7 +15587,7 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
       var pv = els[prev];
       if(fade < 1 && prevPose){
         var pp = {clip:prevPose.clip, x:pose.x, flip:prevPose.flip,
-          feetOff:pose.feetOff, sm:prevPose.sm};
+          feetOff:pose.feetOff, sm:prevPose.sm, rot:prevPose.rot};
         place(pv, pp, 1-fade);
       }
       else{
@@ -15561,11 +15607,14 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
        (left/top/textContent writes every frame were layout). */
     var sh = $("kaoruShadow");
     var shW = Math.round(META[pose.clip].shadow*BASE_H/265*(pose.sm||1));
+    if(pose.extra === "dance")
+      shW = Math.round(shW*(1 + pose.feetOff/60));
     if(sh._w !== shW){ sh._w = shW; sh.style.width = shW+"px";
       sh.style.left = "0px"; sh.style.top = "0px"; }
     sh.style.transform = "translate3d("+pose.x+"px,"+(GROUND+6)+
       "px,0) translate(-50%,-50%)";
-    var shOp = pose.hidden ? 0 : 0.8;
+    var shOp = pose.hidden ? 0 :
+      pose.extra === "dance" ? 0.8 + pose.feetOff/40 : 0.8;
     if(sh._op !== shOp){ sh._op = shOp; sh.style.opacity = shOp; }
     var bench = $("kaoruBench");
     if(!bench._sized){ bench._sized = 1;
