@@ -704,7 +704,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.31.0</div>
+  <div id="patchMark">Version 1.31.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -719,7 +719,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231aa";
+var PAGE_VERSION = "20261231ab";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -2019,6 +2019,78 @@ if(TV){
       updateDjBadge();
       return true;
     }
+    /* Next with nowhere to go (2026-12-31 re-report: TV
+       receives NEXT but does not advance). The 1.30.2 fix
+       resumed the kept queue from a single video, but when
+       the queue itself is gone -- cleared by an older build
+       before that fix, exactly the state the TV was in --
+       nextVideo on a single-video embed is a no-op and the
+       verify timer also had no destination, so NEXT stayed
+       dead forever. Guarantee a destination: resume the
+       last playlist this TV played (remembered in load()),
+       or the music-random playlist when none is remembered.
+       Fresh-load selection skips the playlist head, so the
+       press visibly lands on another song. */
+    var YT_MUSIC_LIST =
+      "RDCLAK5uy_kvhjcPWzH7xZL-WnqGbiA_euQGy5_cbHI";
+    function ytNextFallback(){
+      if(!youtubeActive) return false;
+      var list = YT_MUSIC_LIST, name = "\u97f3\u697d\u52d5\u753b\u30e9\u30f3\u30c0\u30e0";
+      try{
+        var lp = JSON.parse(
+          localStorage.getItem("kaoruYtLastPlaylist") || "null");
+        if(lp && /^[A-Za-z0-9_-]{10,64}$/.test(lp.list || "")){
+          list = lp.list;
+          name = String(lp.name || name)
+            .replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 60) ||
+            name;
+        }
+      }catch(e){}
+      ytShuffle = true;
+      try{ localStorage.setItem("kaoruYtShuffle", "1"); }catch(e){}
+      var ch = {id:"remote-custom", name:name, type:"youtube",
+        src:"https://www.youtube.com/embed?listType=playlist&list=" +
+          list + "&autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1"};
+      var ci = -1;
+      for(var k = 0; k < CHANNELS.length; k++)
+        if(CHANNELS[k].id === "remote-custom") ci = k;
+      if(ci < 0){ CHANNELS.push(ch); ci = CHANNELS.length - 1; }
+      else CHANNELS[ci] = ch;
+      remotePin = JSON.stringify({t:"yt", list:list, name:name});
+      try{ localStorage.setItem("kaoruRemoteChannel",
+        remotePin); }catch(e){}
+      nicoClear();
+      load(ci);
+      updateDjBadge();
+      return true;
+    }
+    /* Now-playing report for the Space remote: its
+       dismiss-current button can only identify the playing
+       video exactly if the TV says which one it is (queue
+       index estimates lag when songs end on their own).
+       Publish {"t":"now","video":id,"title":...} to the
+       same relays whenever the front video changes; the
+       remote server parses it and excludes it from channel
+       logic, and this page ignores its own reports. */
+    var ytLastNowId = "";
+    function ytPublishNow(title){
+      if(!youtubeActive || !ytVideoId ||
+         !/^[A-Za-z0-9_-]{11}$/.test(ytVideoId)) return;
+      if(ytVideoId === ytLastNowId) return;
+      ytLastNowId = ytVideoId;
+      var body = JSON.stringify({t:"now", video:ytVideoId,
+        title:String(title || "")
+          .replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80)});
+      REMOTE_HOSTS.forEach(function(host){
+        try{
+          fetch(host + "/" + REMOTE_TOPIC,
+            {method:"POST", body:body, cache:"no-store",
+             keepalive:true,
+             headers:{"Content-Type":"text/plain"}})
+            .catch(function(){});
+        }catch(e){}
+      });
+    }
     function ytQueueDropNext(){
       if(!ytQueueMode() || !ytQueueNextId()) return;
       ytQueue.videos.splice(ytQueue.index + 1, 1);
@@ -2120,6 +2192,7 @@ if(TV){
       ytCommand("setShuffle", [ytShuffle]);
       ytShuffleSent = true;
       if(ytVideoId) ytNoteRecent(ytVideoId);
+      ytPublishNow("");
       djCheckDedupe();
       if(youtubeActive && !ytAudible) scheduleYtUnmute();
     }
@@ -2344,7 +2417,8 @@ if(TV){
           if(djFading) djForceClearFade();
           clearInterval(djNextTimer); djNextTimer = null;
           djPendingNextUntil = 0; djPendingEndAt = 0;
-          if(!ytQueueAdvance() && !ytQueueResumeAdvance())
+          if(!ytQueueAdvance() && !ytQueueResumeAdvance() &&
+             !ytIsPlaylist() && !ytNextFallback())
             ytCommand("nextVideo");
           return;
         }
@@ -2397,6 +2471,7 @@ if(TV){
          (old song's kept flowing / long delay). Cache from the
          preload prefetch makes it start at once. */
       nicoOnVideo();
+      ytPublishNow("");
       ytDuration = 0; ytCurrentTime = djCurrentTime;
       ytLastTime = -1; ytLastProgressAt = Date.now();
       ytPlayerState = 1; ytStallStage = 0;
@@ -2827,14 +2902,16 @@ if(TV){
           ytCurrentTime = (typeof info.currentTime === "number")
             ? info.currentTime : 0;
           nicoOnVideo();
+          if(!ytFreshPending)
+            ytPublishNow(info.videoData.title || "");
           if(ytFreshPending) ytMaybeFreshSkip();
           else { ytNoteRecent(ytVideoId); djCheckDedupe();
             if(ytCaptions) applyYtCaptions(true); }
         }
         if(info.playerState === 0 && !ytIsPlaylist() &&
-           ytQueue && (ytDuration <= 0 ||
+           (ytDuration <= 0 ||
            ytCurrentTime >= ytDuration - 3)){
-          ytQueueResumeAdvance();
+          if(!ytQueueResumeAdvance()) ytNextFallback();
         }
         if(info.playerState === 0 && ytIsPlaylist() &&
            (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
@@ -2952,6 +3029,16 @@ if(TV){
            and captions came up in Arabic (2026-12-30 report).
            origin= is required for IFrame API commands. */
         var ytSrc = ytAddParams(ch.src);
+        /* Remember the last playlist played so NEXT from a
+           single video always has somewhere to resume. */
+        var lpMatch = /[?&]list=([^&]+)/.exec(ch.src || "");
+        var lpList = lpMatch ? lpMatch[1] :
+          (ch.queue && ytQueue ? ytQueue.list : "");
+        if(lpList && /^[A-Za-z0-9_-]{10,64}$/.test(lpList)){
+          try{ localStorage.setItem("kaoruYtLastPlaylist",
+            JSON.stringify({list:lpList, name:ch.name || ""}));
+          }catch(e){}
+        }
         var ytWillReload = ytFrame.src !== ytSrc;
         ytCurrentSrc = ytSrc; ytVideoId = "";
         ytRefreshRecent();
@@ -3083,7 +3170,8 @@ if(TV){
         ytLastProgressAt = Date.now();
         if(ytPlayerState === 0 &&
            (ytDuration <= 0 || ytCurrentTime >= ytDuration - 3)){
-          if(!djStartFade(800, true) && !ytQueueAdvance())
+          if(!djStartFade(800, true) && !ytQueueAdvance() &&
+             !ytQueueResumeAdvance() && !ytNextFallback())
             ytCommand("nextVideo");
           return;
         }
@@ -3216,6 +3304,12 @@ if(TV){
               /* Single video: nextVideo is a no-op there, so
                  resume the kept music queue instead. */
               showRemoteStatus("リモコン受信: 次の動画へ");
+            } else if(youtubeActive && ytFrame &&
+                      !ytIsPlaylist() && ytNextFallback()){
+              /* Single video and no queue left (cleared by an
+                 older build): resume the last playlist /
+                 music random instead of a dead nextVideo. */
+              showRemoteStatus("\u30ea\u30e2\u30b3\u30f3\u53d7\u4fe1: \u6b21\u306e\u52d5\u753b\u3078");
             } else if(youtubeActive && ytFrame){
               if(!ytReady) ytSend({event:"listening",
                 id:"ytFrame", channel:"widget"});
@@ -3231,16 +3325,40 @@ if(TV){
               setTimeout(function(){
                 if(!youtubeActive || idx !== nextFromIdx ||
                    djFading) return;
-                if(!nextFromId || ytVideoId !== nextFromId)
+                if(nextFromId && ytVideoId !== nextFromId)
                   return;
                 if(ytQueueAdvance() ||
                    ytQueueResumeAdvance()) return;
                 if(ytIsPlaylist()) load(idx);
+                else ytNextFallback();
               }, 5000);
               showRemoteStatus("リモコン受信: 次の動画へ");
             } else {
               showRemoteStatus(
                 "リモコン受信: 次の動画へ（YouTube再生中のみ）");
+            }
+            return;
+          }
+          if(cmdObj.cmd === "block" &&
+             /^[A-Za-z0-9_-]{11}$/.test(cmdObj.video || "")){
+            /* Dismiss-current from the remote: drop the
+               video from the queue this TV already holds so
+               it cannot come up again. Keep the current
+               entry (the remote sends NEXT itself right
+               after; removing the current slot would shift
+               the next song into it and NEXT would skip
+               two). */
+            if(ytQueue){
+              var blocked = cmdObj.video;
+              ytQueue.all = ytQueue.all.filter(
+                function(x){ return x !== blocked; });
+              ytQueue.videos = ytQueue.videos.filter(
+                function(x, i){
+                  return i <= ytQueue.index || x !== blocked;
+                });
+              ytQueueEnsureAhead(); ytQueueSave();
+              if(ytDj && djVideoId === blocked) djReset();
+              if(ytDj) djMaybePreload();
             }
             return;
           }
@@ -3544,7 +3662,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.31.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.31.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
