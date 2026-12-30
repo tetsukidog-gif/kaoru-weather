@@ -429,6 +429,17 @@
   @keyframes auroraDrift {
     from { transform:translate3d(-2.2%,-1.4%,0) scale(1.02); }
     to   { transform:translate3d(2.4%,1.8%,0) scale(1.09); } }
+  /* Old-phone lite (2026-12-30, stability): backdrop blur over a
+     moving video/canvas and the aurora drift force full-screen
+     recomposites every frame on the Reno A GPU. Phone keeps the
+     same layout/colours (card backgrounds are near-opaque
+     gradients) without blur/animation; TV keeps full glass. */
+  body:not(.tv) #bg::before { animation:none; }
+  body:not(.tv) #glow { mix-blend-mode:normal; }
+  body:not(.tv) #header, body:not(.tv) .newsMain,
+  body:not(.tv) .newsBubble, body:not(.tv) .dayCard,
+  body:not(.tv) .graphCard, body:not(.tv) #tap {
+    backdrop-filter:none; -webkit-backdrop-filter:none; }
   #glow { opacity:.72; mix-blend-mode:screen; }
 
   #header { background:linear-gradient(180deg,rgba(10,15,24,.52),rgba(10,15,24,.18) 72%,rgba(10,15,24,0));
@@ -554,7 +565,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.14.2</div>
+  <div id="patchMark">Version 1.15.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -569,7 +580,53 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261230k";
+var PAGE_VERSION = "20261230m";
+/* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
+   page with ?remote=1 on the phone; buttons publish the channel
+   id to a hard-to-guess ntfy topic, the TV page subscribes and
+   only accepts allowlisted ids, so even if the topic leaks the
+   worst case is the channel changes. No personal data sent. */
+var REMOTE_TOPIC = "kaoru-tv-ca0fc12a94be9fa693f5b3bc";
+var REMOTE_CHANNELS = [
+  ["mbs","MBSニュース"],["fnn","FNNプライムオンライン"],
+  ["now-rock","NOW ROCK"],["tokyo-mx","TOKYO MX"],
+  ["nhk-premium","NHKワールド・プレミアム"],
+  ["youtube-kuma","熊五郎お兄さんのDIY"],
+  ["auto","自動・設定に戻す"]
+];
+if(/[?&]remote=1/.test(location.search)){
+  document.addEventListener("DOMContentLoaded", function(){
+    var box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9999;background:#101418;color:#fff;" +
+      "font-family:sans-serif;padding:24px;box-sizing:border-box;overflow:auto";
+    var h = document.createElement("div");
+    h.textContent = "テレビ リモコン";
+    h.style.cssText = "font-size:28px;font-weight:bold;margin-bottom:8px";
+    box.appendChild(h);
+    var st = document.createElement("div");
+    st.textContent = "チャンネルをタップしてください";
+    st.style.cssText = "font-size:16px;opacity:.8;margin-bottom:20px";
+    box.appendChild(st);
+    REMOTE_CHANNELS.forEach(function(c){
+      var b = document.createElement("button");
+      b.textContent = c[1];
+      b.style.cssText = "display:block;width:100%;padding:22px;margin:0 0 14px;" +
+        "font-size:22px;border:0;border-radius:16px;background:#1f6feb;color:#fff";
+      b.onclick = function(){
+        st.textContent = c[1] + " を送信中…";
+        fetch("https://ntfy.sh/" + REMOTE_TOPIC, {method:"POST", body:c[0]})
+          .then(function(r){
+            st.textContent = r.ok ? c[1] + " に切り替えを送りました"
+                                  : "送信できませんでした (" + r.status + ")";
+          })
+          .catch(function(){ st.textContent = "送信できませんでした（通信エラー）"; });
+      };
+      box.appendChild(b);
+    });
+    document.body.appendChild(box);
+  });
+}
+
 (function(){
   /* config.json path: resolve against the repo dir even if the
      page URL has no trailing slash (installed start_url "./"
@@ -772,6 +829,8 @@ if(TV){
     ];
     var ROTATE_MS = 12*60000;
     var idx = 0, pinned = null, hls = null, hlsReady = false;
+    var remotePin = null;
+    try{ remotePin = localStorage.getItem("kaoruRemoteChannel") || null; }catch(e){}
     var lastProgressAt = Date.now(), lastTime = 0, failures = 0;
     var loadStartedAt = 0, retryTimer = null, statusEl =
       yt.querySelector("#ytStatus");
@@ -1053,7 +1112,7 @@ if(TV){
     }, 5000);
     /* auto-rotate unless pinned by config (skip with 1 channel) */
     setInterval(function(){
-      if(!pinned && CHANNELS.length > 1) load(nextHlsIdx(idx));
+      if(!pinned && !remotePin && CHANNELS.length > 1) load(nextHlsIdx(idx));
     }, ROTATE_MS);
     /* config poll: {"channel":"auto"|"mbs"|"fnn"|"nhk-premium"|"now-rock"|"tokyo-mx"|"youtube-kuma"} */
     function pollConfig(){
@@ -1063,6 +1122,7 @@ if(TV){
         .then(function(r){ return r.ok ? r.json() : null; })
         .then(function(cfg){
           if(!cfg) return;
+          if(remotePin){ applyRemote(remotePin, true); return; }
           var want = cfg.channel || "auto";
           if(want === "auto"){ pinned = null; return; }
           for(var i = 0; i < CHANNELS.length; i++){
@@ -1073,6 +1133,56 @@ if(TV){
           }
         }).catch(function(){});
     }
+    /* ntfy remote (2026-12-30): phone ?remote=1 page publishes
+       a channel id; only REMOTE_CHANNELS ids are accepted.
+       Remote pin overrides config.json until "auto" is sent. */
+    var remoteSeen = {};
+    function applyRemote(id, quiet){
+      var ok = false;
+      for(var r = 0; r < REMOTE_CHANNELS.length; r++)
+        if(REMOTE_CHANNELS[r][0] === id) ok = true;
+      if(!ok) return;
+      if(id === "auto"){
+        if(remotePin){ remotePin = null;
+          try{ localStorage.removeItem("kaoruRemoteChannel"); }catch(e){}
+          pollConfig(); }
+        return;
+      }
+      for(var i = 0; i < CHANNELS.length; i++){
+        if(CHANNELS[i].id === id){
+          var changed = remotePin !== id;
+          remotePin = id;
+          try{ localStorage.setItem("kaoruRemoteChannel", id); }catch(e){}
+          if(idx !== i || (changed && !quiet)) load(i);
+          return;
+        }
+      }
+    }
+    function handleRemoteMsg(m){
+      if(!m || m.event !== "message" || !m.message) return;
+      if(m.id && remoteSeen[m.id]) return;
+      if(m.id) remoteSeen[m.id] = 1;
+      applyRemote(String(m.message).trim(), false);
+    }
+    try{
+      var es = new EventSource("https://ntfy.sh/" + REMOTE_TOPIC +
+                               "/sse?since=10m");
+      es.onmessage = function(ev){
+        try{ handleRemoteMsg(JSON.parse(ev.data)); }catch(e){}
+      };
+    }catch(e){}
+    /* Poll fallback in case SSE is blocked: last 2 minutes. */
+    setInterval(function(){
+      fetch("https://ntfy.sh/" + REMOTE_TOPIC +
+            "/json?poll=1&since=2m", {cache:"no-store"})
+        .then(function(r){ return r.ok ? r.text() : ""; })
+        .then(function(t){
+          t.split("\n").forEach(function(line){
+            if(!line) return;
+            try{ handleRemoteMsg(JSON.parse(line)); }catch(e){}
+          });
+        }).catch(function(){});
+    }, 30000);
     setInterval(pollConfig, 30000);
     /* hls.js from CDN with fallbacks: desktop Chrome/Brave has
        no native HLS, so if the single CDN is blocked the video
@@ -1150,7 +1260,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.14.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.15.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -11876,10 +11986,13 @@ function applyPeriod(){
 
 
 /* ---------- clock ---------- */
+var lastClockSec = -1;
 function tickClock(){
-  var now = new Date();
+  var now = new Date(), sec = now.getSeconds();
+  if(sec === lastClockSec) return; /* no DOM write if unchanged */
+  lastClockSec = sec;
   $("clock").innerHTML = pad2(now.getHours())+":"+pad2(now.getMinutes())+
-    "<span class=\"sec\">"+pad2(now.getSeconds())+"</span>";
+    "<span class=\"sec\">"+pad2(sec)+"</span>";
 }
 
 /* ---------- weather (Open-Meteo; JMA wording for today/tomorrow) ---------- */
@@ -12428,7 +12541,14 @@ function drawRadar(){
   drawRadarInto($("radarSmall"));
   drawRadarInto($("radarBig"));
 }
-setInterval(function(){ state.radarIndex++; drawRadar(); }, 1000);
+/* Radar canvas is 1520x868: redrawing it every second even
+   while the rain screen is hidden was pure waste on the old
+   phone. Animate only while the rain screen is showing
+   (showScreen draws once on entry). */
+setInterval(function(){
+  if(typeof curScreen === "undefined" || curScreen !== 2) return;
+  state.radarIndex++; drawRadar();
+}, 1000);
 
 /* ---------- news (Google News RSS via rss2json; NHK fallback) ---------- */
 var NEWS_QUERIES = [
@@ -13131,6 +13251,11 @@ function showScreen(idx, fromRight){
   document.body.setAttribute("data-screen",
     idx===0 ? "news" : idx===1 ? "week" : "rain");
   if(idx===0) startNewsRotation(); else stopNewsRotation();
+  if(idx===2 && typeof drawRadar === "function") drawRadar();
+  if(idx===1 && state.hourly){
+    var grows = windowHourly(state.hourly);
+    drawTempGraph(grows); drawRainGraph(grows);
+  }
   var title = $("screenTitle");
   title.textContent = TITLES[idx];
   title.className = idx===2 ? "warn" : "";
@@ -13457,9 +13582,16 @@ var KAORU_VIDEOS = {"walk": "data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EI
       (-m.ax*k)+"px,"+(-m.ay*k)+"px)";
     v.style.opacity = opacity;
   }
-  var startAt = performance.now();
+  var startAt = performance.now(), lastDrawAt = 0;
   function draw(nowMs){
     requestAnimationFrame(draw);
+    /* Old-phone lite: pose/style writes at ~20fps instead of
+       every rAF (60/s). Video itself still plays smoothly;
+       position updates at 20fps are imperceptible at this size
+       and cut main-thread + composite work by ~2/3. TV (PC
+       cast) keeps full rate. */
+    if(!TV && nowMs - lastDrawAt < 50) return;
+    lastDrawAt = nowMs;
     /* Rain interrupt: radar/warning must stay unmissable, so
        kaoru steps aside on both phone and TV there. */
     var aside = typeof curScreen !== "undefined" && curScreen === 2;
@@ -13534,12 +13666,13 @@ else if(FORCE_SCREEN==="rain") showScreen(2, true);
 else showScreen(0, true);
 fetchWeather(); fetchRadar(); fetchNews(); drawRadar();
 scheduleRotate();
-setInterval(tickClock, 250);
+setInterval(tickClock, 1000);
 setInterval(applyPeriod, 60000);
 setInterval(fetchWeather, 10*60000);
 setInterval(fetchRadar, 5*60000);
 setInterval(fetchNews, 5*60000);
 setInterval(function(){ /* redraw graphs: window starts 3h ago */
+  if(curScreen !== 1) return; /* hidden screen: skip canvas work */
   if(state.hourly){
     var rows = windowHourly(state.hourly);
     drawTempGraph(rows); drawRainGraph(rows);
