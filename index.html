@@ -675,7 +675,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.23.2</div>
+  <div id="patchMark">Version 1.23.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -690,7 +690,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231e";
+var PAGE_VERSION = "20261231f";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1336,7 +1336,13 @@ if(TV){
       /* Pick the longest-idle free lane so comments spread
          over the whole height. Filling from lane 0 down meant
          only the top two or three lanes ever flowed. */
-      var now = Date.now(), lanes = 10, lane = -1, oldest = Infinity;
+      /* Fixed-height rows (56px > 40px font + shadow): rows
+         can never overlap vertically. A short video box gets
+         fewer rows rather than 10 squeezed together. */
+      var laneH = 56;
+      var lanes = Math.max(3, Math.min(10,
+        Math.floor((nicoLayerEl.clientHeight || 560) / laneH)));
+      var now = Date.now(), lane = -1, oldest = Infinity;
       for(var i = 0; i < lanes; i++){
         var freeAt = nicoLaneAt[i] || 0;
         if(now >= freeAt && freeAt < oldest){
@@ -1349,7 +1355,7 @@ if(TV){
       var el = document.createElement("div");
       el.className = "nicoComment";
       el.textContent = text;
-      el.style.top = (4 + lane * 9.2) + "%";
+      el.style.top = (6 + lane * laneH) + "px";
       nicoLayerEl.appendChild(el);
       var dist = nicoLayerEl.clientWidth + el.offsetWidth + 40;
       /* Constant readable speed whatever the length (long
@@ -1358,7 +1364,7 @@ if(TV){
          in the same lane cannot catch up and overlap. */
       var speed = 190;
       var dur = dist / speed * 1000;
-      nicoLaneAt[lane] = now + (el.offsetWidth + 80) / speed * 1000;
+      nicoLaneAt[lane] = now + (el.offsetWidth + 140) / speed * 1000;
       var anim = el.animate(
         [{transform:"translateX(0)"},
          {transform:"translateX(-" + dist + "px)"}],
@@ -2679,7 +2685,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.23.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.23.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
