@@ -715,7 +715,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.1</div>
+  <div id="patchMark">Version 1.33.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -730,7 +730,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231aj";
+var PAGE_VERSION = "20261231ak";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1441,6 +1441,27 @@ if(TV){
         });
       }
     }
+    /* Captions OFF must survive the next video (2026-12-31
+       report: OFF, then next video turned captions ON).
+       unloadModule only unloads the module for the CURRENT
+       video: YouTube reloads it on the next video (playlist
+       advance / nextVideo / MIX swap / cueVideoById) following
+       the viewer's preference, and the ON path re-pinned on
+       every video change while the OFF path did nothing.
+       CAPTIONS_OFF_REAPPLIED_ON_VIDEO_CHANGE: every video
+       change now re-applies BOTH states, and OFF unloads
+       repeatedly for a few seconds because the module may
+       finish loading after the first unload. Each retry
+       re-checks ytCaptions, so turning ON meanwhile wins. */
+    function unloadCaptions(cmd, timers){
+      timers.forEach(clearTimeout); timers.length = 0;
+      [0, 1200, 3500, 8000].forEach(function(ms){
+        timers.push(setTimeout(function(){
+          if(ytCaptions) return;
+          cmd("unloadModule", ["captions"]);
+        }, ms));
+      });
+    }
     try{ ytCaptions =
       localStorage.getItem("kaoruYtCaptions") === "1"; }catch(e){}
     function applyYtCaptions(force){
@@ -1457,9 +1478,7 @@ if(TV){
         pinJapaneseCaptions(ytCommand, ytCaptionsTimers,
           ytVideoId, function(){ return true; });
       } else {
-        ytCaptionsTimers.forEach(clearTimeout);
-        ytCaptionsTimers = [];
-        ytCommand("unloadModule", ["captions"]);
+        unloadCaptions(ytCommand, ytCaptionsTimers);
       }
       djApplySettings();
     }
@@ -2248,9 +2267,7 @@ if(TV){
         pinJapaneseCaptions(djCommand, djCaptionsTimers,
           djVideoId, function(){ return true; });
       } else {
-        djCaptionsTimers.forEach(clearTimeout);
-        djCaptionsTimers = [];
-        djCommand("unloadModule", ["captions"]);
+        unloadCaptions(djCommand, djCaptionsTimers);
       }
     }
     function djEnsureFrame(){
@@ -2476,11 +2493,12 @@ if(TV){
       if(djNextTimer){ clearInterval(djNextTimer);
         djNextTimer = null; }
       ytFrame = incFrame; djFrame = oldFrame;
-      /* Pin Japanese captions AFTER the swap: pinning before
-         it hit the outgoing frame, so the incoming song kept
-         whatever caption language it loaded with (Arabic,
-         2026-12-30 report). */
-      if(ytCaptions) applyYtCaptions(true);
+      /* Re-apply captions AFTER the swap, ON and OFF alike:
+         pinning before it hit the outgoing frame, so the
+         incoming song kept whatever caption state/language
+         it loaded with (Arabic ON, 2026-12-30; captions
+         turning back ON while OFF, 2026-12-31). */
+      applyYtCaptions(true);
       incFrame.id = "ytFrame"; oldFrame.id = "ytFrameDj";
       incFrame.style.zIndex = "0"; incFrame.style.opacity = "1";
       incFrame.style.visibility = "visible";
@@ -2715,7 +2733,7 @@ if(TV){
           if(djBadVideoId && djBadVideoId !== djVideoId)
             djBadVideoId = "";
           djPrimed = false; djPrimeAt = 0;
-          if(ytCaptions) djApplySettings();
+          djApplySettings();
           if(djVideoId !== ytVideoId &&
              (ytQueueMode() ? djVideoId === ytQueueNextId()
                             : ytRecent.indexOf(djVideoId) < 0))
@@ -2946,8 +2964,10 @@ if(TV){
           if(!ytFreshPending)
             ytPublishNow(info.videoData.title || "");
           if(ytFreshPending) ytMaybeFreshSkip();
-          else { ytNoteRecent(ytVideoId); djCheckDedupe();
-            if(ytCaptions) applyYtCaptions(true); }
+          else { ytNoteRecent(ytVideoId); djCheckDedupe(); }
+          /* Both states, every video: OFF used to do nothing
+             here, so the next video reloaded captions ON. */
+          applyYtCaptions(true);
         }
         if(info.playerState === 0 && !ytIsPlaylist() &&
            (ytDuration <= 0 ||
@@ -3731,7 +3751,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
