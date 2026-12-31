@@ -437,8 +437,8 @@
      video while DJ crossfade playback is on. */
   #djBadge { position:absolute; right:18px; top:16px; z-index:3;
     display:none; padding:6px 18px; border-radius:999px;
-    background:rgba(10,14,20,.22); color:rgba(255,215,106,.55);
-    opacity:.75;
+    background:rgba(10,14,20,.10); color:rgba(255,215,106,.45);
+    opacity:.45;
     font-size:30px; font-weight:700; letter-spacing:2px;
     pointer-events:none; }
   /* Remote reception toast (2026-12-30, Tetsuki: centre
@@ -457,8 +457,8 @@
      sits under the DJ badge at top-right. */
   #nicoBadge { position:absolute; right:18px; top:78px; z-index:3;
     display:none; padding:6px 18px; border-radius:999px;
-    background:rgba(10,14,20,.22); color:rgba(139,233,253,.55);
-    opacity:.75;
+    background:rgba(10,14,20,.10); color:rgba(139,233,253,.45);
+    opacity:.45;
     font-size:30px; font-weight:700; letter-spacing:2px;
     pointer-events:none; }
   #nicoLayer { position:absolute; inset:0; z-index:2;
@@ -715,7 +715,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.0</div>
+  <div id="patchMark">Version 1.33.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -730,7 +730,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ai";
+var PAGE_VERSION = "20261231aj";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3731,7 +3731,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
