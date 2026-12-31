@@ -729,7 +729,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.4</div>
+  <div id="patchMark">Version 1.33.5</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -744,7 +744,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231am";
+var PAGE_VERSION = "20261231an";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1290,7 +1290,58 @@ if(TV){
       try{ ytFrame.contentWindow.postMessage(JSON.stringify(obj),
         "https://www.youtube.com"); }catch(e){}
     }
+    /* BEZEL_HIDDEN_UNTIL_PLAYING (Version 1.33.5, Tetsuki
+       re-report "teishi hyouji wa mada deteru"): controls=0
+       does NOT suppress YouTube's centre play/pause bezel --
+       every playback toggle (play/pause/mute via the API)
+       flashes the big round icon inside the cross-origin
+       iframe, and no page CSS can reach it. So toggles must
+       happen while the frame is not visible: hide the front
+       frame before a start/next/play command, and reveal it
+       only 1s after the player reports playing (bezel
+       animation over), with an 8s deadline so a player that
+       never reports playing cannot stay black. A fresh-load
+       random-start skip sequence also holds the reveal, so
+       its nextVideo toggles stay hidden too. */
+    var ytRevealGate = false, ytRevealAt = 0,
+        ytRevealDeadline = 0, ytRevealTimer = null;
+    function ytRevealCheck(){
+      if(!ytRevealGate) return;
+      var now = Date.now();
+      var fresh = (typeof ytFreshPending !== "undefined" &&
+                   ytFreshPending);
+      if(!youtubeActive || !ytFrame){ ytRevealGate = false; return; }
+      if((ytPlayerState === 1 && now >= ytRevealAt && !fresh) ||
+         now >= ytRevealDeadline){
+        ytRevealGate = false;
+        if(ytRevealTimer){ clearTimeout(ytRevealTimer);
+          ytRevealTimer = null; }
+        ytFrame.style.opacity = "1";
+        return;
+      }
+      if(!ytRevealTimer)
+        ytRevealTimer = setTimeout(function(){
+          ytRevealTimer = null; ytRevealCheck(); }, 120);
+    }
+    function ytHideForBezel(){
+      if(!youtubeActive || !ytFrame) return;
+      if(typeof djFading !== "undefined" && djFading) return;
+      ytRevealGate = true;
+      ytRevealAt = Date.now() + 1000;
+      ytRevealDeadline = Date.now() + 8000;
+      ytFrame.style.opacity = "0";
+      ytRevealCheck();
+    }
+    function ytNotePlayingForReveal(){
+      if(!ytRevealGate) return;
+      ytRevealAt = Math.max(ytRevealAt, Date.now() + 1000);
+      ytRevealCheck();
+    }
     function ytCommand(func, args){
+      if(func === "nextVideo" || func === "loadVideoById" ||
+         func === "cueVideoById" ||
+         (func === "playVideo" && ytPlayerState !== 1))
+        ytHideForBezel();
       ytSend({event:"command", func:func, args:args || []});
     }
     /* Remote next/shuffle (2026-12-30, Tetsuki "tsugi no
@@ -2355,7 +2406,9 @@ if(TV){
         djFrame.style.zIndex = "0";
       }
       if(ytFrame){
-        ytFrame.style.opacity = "1";
+        /* Do not undo a bezel reveal gate in progress. */
+        if(!(typeof ytRevealGate !== "undefined" && ytRevealGate))
+          ytFrame.style.opacity = "1";
         ytFrame.style.visibility = "visible";
         ytFrame.style.zIndex = "0";
       }
@@ -2619,7 +2672,14 @@ if(TV){
          entered late (tempo lag). Only seek if it somehow
          drifted well into the song. */
       if(djCurrentTime > 0.8) djCommand("seekTo", [0, true]);
-      djCommand("playVideo");
+      /* The play/mute toggles flash the centre bezel on the
+         incoming frame even with controls=0 (1.33.5
+         re-report). It is hidden (opacity 0) right now, so
+         hold the picture flip until 1s after the toggle;
+         the audio ramp below is unchanged. A redundant
+         playVideo on an already-playing preload is skipped. */
+      var djToggleAt = Date.now();
+      if(djState !== 1) djCommand("playVideo");
       /* Wait until the incoming song is really playing AND its
          clock is advancing before ramping. The old fixed cap
          ramped anyway after 4s, so a stuck preload faded the
@@ -2722,7 +2782,7 @@ if(TV){
            audio midpoint (p .4-.55), not blended over the
            whole 6.5s and not lagging behind the new song. */
         if(endAt) vp = (p - 0.4) / 0.15;
-        else vp = rampElapsed / 350;
+        else vp = (now - djToggleAt - 1000) / 350;
         incFrame.style.opacity =
           String(Math.max(0, Math.min(1, vp)));
         if(p >= 1){
@@ -2923,6 +2983,9 @@ if(TV){
     }
     function unmuteYouTube(force){
       if(!youtubeActive || !ytFrame) return;
+      /* Already audible and playing: a redundant unMute /
+         playVideo only flashes the centre bezel (1.33.5). */
+      if(ytAudible && ytPlayerState === 1) return;
       if(ytFreshPending){
         if(!force) return; /* stay muted until random start */
         ytFreshPending = false; ytFreshFromId = "";
@@ -2940,7 +3003,8 @@ if(TV){
       ytAttempts++;
       ytCommand("unMute");
       ytCommand("setVolume", [ytVolume()]);
-      if(force || ytReady) ytCommand("playVideo");
+      if((force || ytReady) && ytPlayerState !== 1)
+        ytCommand("playVideo");
     }
     function scheduleYtUnmute(){
       ytTimers.forEach(clearTimeout); ytTimers = [];
@@ -2952,7 +3016,8 @@ if(TV){
       /* If unmuting prevented the video from ever starting,
          fall back to muted playback so the picture returns. */
       ytTimers.push(setTimeout(function(){
-        if(youtubeActive && !ytWasPlaying && !ytAudible){
+        if(youtubeActive && !ytWasPlaying && !ytAudible &&
+           ytPlayerState !== 1){
           ytCommand("mute"); ytCommand("playVideo");
         }
       }, 16000));
@@ -2975,8 +3040,12 @@ if(TV){
       }
       if(d.event === "infoDelivery" && d.info){
         var info = d.info;
-        if(typeof info.playerState === "number")
+        if(typeof info.playerState === "number"){
+          var ytPrevState = ytPlayerState;
           ytPlayerState = info.playerState;
+          if(info.playerState === 1 && ytPrevState !== 1)
+            ytNotePlayingForReveal();
+        }
         if(typeof info.duration === "number" && info.duration > 0)
           ytDuration = info.duration;
         if(typeof info.currentTime === "number")
@@ -2988,6 +3057,13 @@ if(TV){
           state:ytPlayerState, at:Date.now()}; }catch(e){}
         if(info.videoData && info.videoData.video_id &&
            info.videoData.video_id !== ytVideoId){
+          /* Playlist advance inside the same embed toggles
+             playback on the visible frame; hide until the new
+             song is playing and its bezel is over. A MIX swap
+             sets ytVideoId itself first, so it does not
+             re-trigger here. */
+          if(ytVideoId && !(typeof djFading !== "undefined" &&
+                            djFading)) ytHideForBezel();
           ytVideoId = info.videoData.video_id;
           ytDuration = (typeof info.duration === "number" &&
             info.duration > 0) ? info.duration : 0;
@@ -3154,6 +3230,10 @@ if(TV){
         ytLastProgressAt = Date.now(); ytLastTime = -1;
         ytPlayerState = -1; ytStallStage = 0;
         setYtAudible(false);
+        /* Hide before the embed (re)loads so its autoplay /
+           unmute toggles flash the bezel unseen (1.33.5).
+           Same-src reloads keep the picture up. */
+        if(ytWillReload) ytHideForBezel();
         if(ytFrame.src !== ytSrc) ytFrame.src = ytSrc;
         scheduleYtUnmute();
         ytTimers.push(setTimeout(djMaybePreload, 2500));
@@ -3784,7 +3864,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.4 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.5 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
