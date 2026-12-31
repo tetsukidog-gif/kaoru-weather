@@ -408,7 +408,18 @@
      a 24px gap sits between video (ends x1488) and column,
      while the bottom edges stay flush (108+824=932). */
   body.tv #ytBox { left:24px; top:108px; width:1464px; height:824px; }
-  body.tv #ytBox video, body.tv #ytBox iframe { width:1464px; height:824px; }
+  body.tv #ytBox video { width:1464px; height:824px; }
+  /* Seek bar must not show during playback (2026-12-31):
+     controls=0 alone still flashes YouTube's bottom
+     seek/controls bar when a video starts. Make the
+     iframe 120px taller and shift it up 60px: the player
+     letterboxes the 16:9 picture inside the taller frame,
+     so the picture stays exactly in the box while the
+     title bar (top) and seek bar (bottom) fall in the
+     60px bands cropped by #ytBox overflow:hidden.
+     HLS <video> is NOT cropped (no seek bar, live news). */
+  body.tv #ytBox iframe { width:1464px; height:944px;
+    margin-top:-60px; }
 
   /* TV only: family YouTube main window (2026-12-29 request).
      FNN Prime Online official Shibuya Scramble Crossing live cam
@@ -421,7 +432,10 @@
     height:702px; z-index:55; border-radius:16px; overflow:hidden;
     border:3px solid rgba(255,255,255,.3);
     box-shadow:0 12px 40px rgba(0,0,0,.55); background:#000; }
-  #ytBox video, #ytBox iframe { display:block; width:1268px; height:702px; border:0;
+  #ytBox video { display:block; width:1268px; height:702px; border:0;
+    pointer-events:none; background:#000; object-fit:cover; }
+  #ytBox iframe { display:block; width:1268px; height:822px; border:0;
+    margin-top:-60px;
     pointer-events:none; background:#000; object-fit:cover; }
   /* transparent shield: clicks land on the page (fullscreen + audio
      unlock for the whole page), never on the YouTube player, so the
@@ -715,7 +729,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.3</div>
+  <div id="patchMark">Version 1.33.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -730,7 +744,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231al";
+var PAGE_VERSION = "20261231am";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1972,6 +1986,13 @@ if(TV){
          is pointer-events:none under the shield). */
       if(src.indexOf("controls=") < 0)
         src += "&controls=0";
+      /* disablekb=1: keyboard input must not summon the
+         seek bar either (2026-12-31 follow-up report);
+         playback is remote/API driven. The CSS crop above
+         is the second line of defence if the bar flashes
+         anyway at video start. */
+      if(src.indexOf("disablekb=") < 0)
+        src += "&disablekb=1";
       if(src.indexOf("cc_load_policy=") < 0)
         src += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
       if(src.indexOf("cc_lang_pref=") < 0)
@@ -3763,7 +3784,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
