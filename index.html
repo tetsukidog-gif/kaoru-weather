@@ -715,7 +715,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.32.2</div>
+  <div id="patchMark">Version 1.32.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -730,7 +730,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231af";
+var PAGE_VERSION = "20261231ag";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3711,7 +3711,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.32.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.32.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -14215,8 +14215,9 @@ var ANNOUNCE_RATE = 1.15; /* 声かけ・カウントダウン共通の早口再
    speechSynthesisフォールバック共通。TVは下の関数で別設定。
    雨1時間前の大音量アラートも volume 1.0。 */
 var CHIME_VOLUME = 1.0, COUNTDOWN_VOLUME = 1.0; /* phone max (2026-12-31) */
-/* TV levels stay as set 2026-12-30 (0.9 / 0.95); only the
-   phone was raised to max 1.0 on 2026-12-31. */
+/* TV levels (0.9 / 0.95) are retained but unused since
+   2026-12-31: announcements speak on the phone only
+   (single-speaker, see playChime), so TV never plays them. */
 function chimeVolume(){ return TV ? 0.9 : CHIME_VOLUME; }
 function countdownVolume(){ return TV ? 0.95 : COUNTDOWN_VOLUME; }
 /* TV video sound: muted autoplay; a click turns it on at 0.5.
@@ -14265,48 +14266,75 @@ if("speechSynthesis" in window){
     speechSynthesis.addEventListener("voiceschanged", pickJaVoice);
   else speechSynthesis.onvoiceschanged = pickJaVoice;
 }
-function speakCountdownFallback(c){
-  if(!("speechSynthesis" in window)) return;
+/* Single-speaker + no-overlap guard (2026-12-31, Tetsuki:
+   "2つのアナウンスがかぶってたよ"). The phone and the TV run
+   the same page in the same room, so every announcement path
+   (config trigger, periodic content-change chime, rain-mode
+   chime, first-tap confirm, rain loud alert) used to speak on
+   BOTH devices at once. The voice now comes from the phone
+   only (its whisper volume was just raised to max 1.0 at his
+   request); the TV keeps the visuals and its video sound.
+   On one device, announceBusyUntil also stops a second
+   announcement starting while the first (voice prompt +
+   countdown, or rain voice) is still playing; the sequence
+   number stops a preempted announcement's end handler from
+   clearing the new one's guard. 45s cap = stuck-flag release. */
+var announceBusyUntil = 0, announceSeq = 0;
+function announceStart(){
+  announceSeq++;
+  announceBusyUntil = Date.now() + 45000;
+  return announceSeq;
+}
+function announceDone(seq){
+  if(seq === announceSeq) announceBusyUntil = 0;
+}
+function speakCountdownFallback(c, seq){
+  if(!("speechSynthesis" in window)){ announceDone(seq); return; }
   if(!jaVoice) pickJaVoice();
-  if(!jaVoice) return;
+  if(!jaVoice){ announceDone(seq); duckTvVideo(false); return; }
   try{
     speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(c.speech);
     u.voice = jaVoice; u.lang = jaVoice.lang || "ja-JP";
     u.rate = 0.98 * ANNOUNCE_RATE; u.pitch = 1.05; u.volume = countdownVolume();
     duckTvVideo(true);
-    u.onend = function(){ duckTvVideo(false); };
-    u.onerror = function(){ duckTvVideo(false); };
+    u.onend = function(){ duckTvVideo(false); announceDone(seq); };
+    u.onerror = function(){ duckTvVideo(false); announceDone(seq); };
     speechSynthesis.speak(u);
   }catch(e){}
 }
 var countdownAudio = null;
-function speakCountdown(){
+function speakCountdown(seq){
   var c = examCountdown();
-  if(!c) return;
+  if(!c){ announceDone(seq); duckTvVideo(false); return; }
   var pieces = c.pieces || [];
   for(var i=0;i<pieces.length;i++)
-    if(!COUNTDOWN_SRCS[pieces[i]]){ speakCountdownFallback(c); return; }
-  if(!pieces.length){ speakCountdownFallback(c); return; }
+    if(!COUNTDOWN_SRCS[pieces[i]]){ speakCountdownFallback(c, seq); return; }
+  if(!pieces.length){ speakCountdownFallback(c, seq); return; }
   duckTvVideo(true);
   var idx = 0;
   var next = function(){
-    if(idx >= pieces.length){ duckTvVideo(false); return; }
+    if(idx >= pieces.length){ duckTvVideo(false); announceDone(seq); return; }
     try{
       countdownAudio = new Audio(COUNTDOWN_SRCS[pieces[idx++]]);
       countdownAudio.playbackRate = ANNOUNCE_RATE;
       countdownAudio.volume = countdownVolume();
       countdownAudio.addEventListener("ended", next);
-      countdownAudio.addEventListener("error", function(){ speakCountdownFallback(c); });
+      countdownAudio.addEventListener("error", function(){ speakCountdownFallback(c, seq); });
       var p = countdownAudio.play();
-      if(p && p.catch) p.catch(function(){ speakCountdownFallback(c); });
-    }catch(e){ speakCountdownFallback(c); }
+      if(p && p.catch) p.catch(function(){ speakCountdownFallback(c, seq); });
+    }catch(e){ speakCountdownFallback(c, seq); }
   };
   next();
 }
 
 var chimeAudio = null, chimeSpeakPending = false;
 function playChime(){
+  if(TV) return; /* ANNOUNCE_SINGLE_SPEAKER: phone speaks, TV silent */
+  if(Date.now() < announceBusyUntil && !playChime._retry) return;
+  playChime._retry = false;
+  var seq = announceStart();
+  playChime._seq = seq;
   try{
     var src = dailyChimeSrc();
     if(!chimeAudio || chimeAudio.src !== src){
@@ -14316,11 +14344,13 @@ function playChime(){
       chimeAudio.volume = chimeVolume();
       /* mp3のあとにカウントダウンを続けて読む */
       chimeAudio.addEventListener("ended", function(){
-        if(chimeSpeakPending){ chimeSpeakPending = false; speakCountdown(); }
-        else duckTvVideo(false);
+        if(chimeSpeakPending){ chimeSpeakPending = false;
+          speakCountdown(playChime._seq); }
+        else { duckTvVideo(false); announceDone(playChime._seq); }
       });
       chimeAudio.addEventListener("error", function(){
         chimeSpeakPending = false; duckTvVideo(false);
+        announceDone(playChime._seq);
       });
     }
     chimeSpeakPending = true;
@@ -14340,14 +14370,17 @@ function playChime(){
       playChime._tries = tries;
       if(tries <= 4){
         tryAutoUnlockAudio();
+        playChime._retry = true; /* own retry passes the busy guard */
         setTimeout(playChime, 3000);
         return;
       }
       playChime._tries = 0;
       chimeSpeakPending = false; duckTvVideo(false);
+      announceDone(seq);
       if(!audioUnlocked) updateTapHint(true);
     });
-  }catch(e){ chimeSpeakPending = false; duckTvVideo(false); }
+  }catch(e){ chimeSpeakPending = false; duckTvVideo(false);
+    announceDone(seq); }
 }
 function maybeChime(){
   if(DUMMY || isQuietHours()) return;
@@ -15895,7 +15928,7 @@ function showRadarTest(){
    既存の雨接近判定 (予報: 2時間以内に降水確率60%以上/降水量0.5mm以上、
    レーダー: 120分以内の雨雲) で得た降り始め見込み (startAt) が
    60分以内になったら、レーダー画面＋大音量音声 (volume 1.0、2回) で知らせる。
-   通常アナウンスの4分の1音量とは別。同じ雨では1回だけ
+   スマホのみで鳴らす（TVと重ならないよう単一スピーカー化、2026-12-31）。同じ雨では1回だけ
    (降り始め時刻をキーにlocalStorageへ記録、再読み込みでも繰り返さない)。
    夜間 (22:00-06:00) は大音量を出さず、画面表示のみ (睡眠を妨げない)。 */
 var rainLoudAudio = null;
@@ -15919,6 +15952,14 @@ function maybeRainLoudAlert(info){
   playRainLoudVoice();
 }
 function playRainLoudVoice(){
+  if(TV) return; /* ANNOUNCE_SINGLE_SPEAKER: phone speaks, TV silent */
+  /* Rain alert preempts a whisper announcement instead of
+     overlapping it (2026-12-31 overlap report). */
+  var seq = announceStart();
+  chimeSpeakPending = false;
+  try{ if(chimeAudio) chimeAudio.pause(); }catch(e){}
+  try{ if(countdownAudio) countdownAudio.pause(); }catch(e){}
+  try{ if("speechSynthesis" in window) speechSynthesis.cancel(); }catch(e){}
   try{
     if(!rainLoudAudio) rainLoudAudio = new Audio(RAIN_LOUD_SRC);
     rainLoudAudio.volume = 1.0;
@@ -15931,13 +15972,15 @@ function playRainLoudVoice(){
         rainLoudAudio.currentTime = 0;
         var p2 = rainLoudAudio.play();
         if(p2 && p2.catch) p2.catch(function(){ duckTvVideo(false); });
-      } else duckTvVideo(false);
+      } else { duckTvVideo(false); announceDone(seq); }
     };
-    rainLoudAudio.onerror = function(){ duckTvVideo(false); };
+    rainLoudAudio.onerror = function(){
+      duckTvVideo(false); announceDone(seq); };
     rainLoudAudio.pause(); rainLoudAudio.currentTime = 0;
     var p = rainLoudAudio.play();
-    if(p && p.catch) p.catch(function(){ duckTvVideo(false); });
-  }catch(e){ duckTvVideo(false); }
+    if(p && p.catch) p.catch(function(){
+      duckTvVideo(false); announceDone(seq); });
+  }catch(e){ duckTvVideo(false); announceDone(seq); }
 }
 function playRainAlertTest(){
   /* Test: same loud alert as the real 1-hour-before warning
