@@ -729,7 +729,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.6</div>
+  <div id="patchMark">Version 1.33.7</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -744,7 +744,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ao";
+var PAGE_VERSION = "20261231ap";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1304,15 +1304,23 @@ if(TV){
        random-start skip sequence also holds the reveal, so
        its nextVideo toggles stay hidden too. */
     var ytRevealGate = false, ytRevealAt = 0,
-        ytRevealDeadline = 0, ytRevealTimer = null;
+        ytRevealDeadline = 0, ytRevealTimer = null,
+        ytRevealHideAt = 0, ytEndHideFor = "";
     function ytRevealCheck(){
       if(!ytRevealGate) return;
       var now = Date.now();
       var fresh = (typeof ytFreshPending !== "undefined" &&
                    ytFreshPending);
       if(!youtubeActive || !ytFrame){ ytRevealGate = false; return; }
-      if((ytPlayerState === 1 && now >= ytRevealAt && !fresh) ||
-         now >= ytRevealDeadline){
+      /* BEZEL_STRONGER (1.33.7): reveal only once playback
+         progress has actually advanced since the hide, so a
+         stale "playing" report from the previous song cannot
+         reveal the frame before the new song's own toggle
+         bezel has even fired. Deadline still guarantees the
+         picture returns. */
+      var progressed = ytLastProgressAt >= ytRevealHideAt;
+      if((ytPlayerState === 1 && now >= ytRevealAt && !fresh &&
+          progressed) || now >= ytRevealDeadline){
         ytRevealGate = false;
         if(ytRevealTimer){ clearTimeout(ytRevealTimer);
           ytRevealTimer = null; }
@@ -1327,21 +1335,46 @@ if(TV){
       if(!youtubeActive || !ytFrame) return;
       if(typeof djFading !== "undefined" && djFading) return;
       ytRevealGate = true;
-      ytRevealAt = Date.now() + 1000;
+      ytRevealHideAt = Date.now();
+      ytRevealAt = Date.now() + 1800;
       ytRevealDeadline = Date.now() + 8000;
       ytFrame.style.opacity = "0";
       ytRevealCheck();
     }
     function ytNotePlayingForReveal(){
       if(!ytRevealGate) return;
-      ytRevealAt = Math.max(ytRevealAt, Date.now() + 1000);
+      ytRevealAt = Math.max(ytRevealAt, Date.now() + 1800);
+      ytRevealCheck();
+    }
+    /* Every toggle that can flash the bezel pushes the reveal
+       out (1.33.7): 1.33.5 only hid for next/load/cue/play, so
+       the unMute retries after reveal (scheduleYtUnmute at
+       0.8/2/4/7/12s) and mute-before-play sequences flashed
+       the centre icon on the visible frame. setVolume /
+       setShuffle / caption modules do not flash it and are
+       exempt -- the MIX ramp sends setVolume every 50ms. */
+    function ytNoteToggleForReveal(){
+      if(!ytRevealGate) return;
+      ytRevealAt = Math.max(ytRevealAt, Date.now() + 1800);
+      ytRevealDeadline = Math.max(ytRevealDeadline,
+        Date.now() + 4000);
       ytRevealCheck();
     }
     function ytCommand(func, args){
-      if(func === "nextVideo" || func === "loadVideoById" ||
-         func === "cueVideoById" ||
-         (func === "playVideo" && ytPlayerState !== 1))
+      var toggle = func === "nextVideo" ||
+        func === "loadVideoById" || func === "cueVideoById" ||
+        func === "unMute" || func === "mute" ||
+        func === "pauseVideo" || func === "seekTo" ||
+        (func === "playVideo" && ytPlayerState !== 1);
+      if(toggle){
         ytHideForBezel();
+        ytNoteToggleForReveal();
+        /* A song change must earn a fresh playing report:
+           the previous song's state=1 must not reveal the
+           frame before the new song starts (1.33.7). */
+        if(func === "nextVideo" || func === "loadVideoById" ||
+           func === "cueVideoById") ytPlayerState = -1;
+      }
       ytSend({event:"command", func:func, args:args || []});
     }
     /* Remote next/shuffle (2026-12-30, Tetsuki "tsugi no
@@ -2779,8 +2812,15 @@ if(TV){
         /* Natural join: flip the picture in ~1s around the
            audio midpoint (p .4-.55), not blended over the
            whole 6.5s and not lagging behind the new song. */
-        if(endAt) vp = (p - 0.4) / 0.15;
-        else vp = (now - djToggleAt - 1000) / 350;
+        /* BEZEL_STRONGER (1.33.7): the natural join used to
+           flip on audio progress alone, so a late start (pEnd
+           catch-up) flipped the picture while the incoming
+           play/unMute bezel was still animating. The picture
+           now never flips before toggle+1.8s on either path;
+           audio ramp is unchanged. */
+        var vpToggle = (now - djToggleAt - 1800) / 350;
+        if(endAt) vp = Math.min((p - 0.4) / 0.15, vpToggle);
+        else vp = vpToggle;
         incFrame.style.opacity =
           String(Math.max(0, Math.min(1, vp)));
         if(p >= 1){
@@ -2939,6 +2979,25 @@ if(TV){
     setInterval(function(){
       if(djFadeStale()) djForceClearFade();
       djWatchPreload();
+      /* Playlist natural advance toggles playback inside the
+         embed with no command from us, so hiding after the
+         video-change report is too late -- the bezel already
+         flashed (1.33.7). Without MIX, hide just before the
+         song ends; the reveal gate brings the next song up
+         once it is playing and its bezel is over. */
+      if(!ytDj && youtubeActive && ytIsPlaylist() &&
+         ytDuration > 20 && ytCurrentTime > 15 &&
+         ytPlayerState === 1 && ytVideoId &&
+         ytEndHideFor !== ytVideoId &&
+         Date.now() - ytLastProgressAt < 4000){
+        var remEnd = ytDuration - ytCurrentTime;
+        if(remEnd <= 0.6 && remEnd > -2){
+          ytEndHideFor = ytVideoId;
+          ytPlayerState = -1;
+          ytHideForBezel();
+          ytNoteToggleForReveal();
+        }
+      }
       if(!ytDj || !youtubeActive || !ytIsPlaylist() || djFading)
         return;
       /* Phantom-next guard: duration/currentTime can briefly
@@ -2981,6 +3040,14 @@ if(TV){
     }
     function unmuteYouTube(force){
       if(!youtubeActive || !ytFrame) return;
+      /* During a MIX fade the front frame is the outgoing
+         picture: an unMute toggle there flashes the bezel on
+         it (1.33.7). Defer until the swap settles; the
+         incoming frame is already unmuted when audible. */
+      if(typeof djFading !== "undefined" && djFading){
+        setTimeout(function(){ unmuteYouTube(force); }, 1000);
+        return;
+      }
       /* Already audible and playing: a redundant unMute /
          playVideo only flashes the centre bezel (1.33.5). */
       if(ytAudible && ytPlayerState === 1) return;
@@ -3862,7 +3929,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.6 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.7 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
