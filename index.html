@@ -715,7 +715,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.32.1</div>
+  <div id="patchMark">Version 1.32.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -730,7 +730,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ae";
+var PAGE_VERSION = "20261231af";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -902,6 +902,15 @@ if(/[?&]remote=1/.test(location.search)){
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(cfg){
         if(!cfg) return;
+        /* Perf (1.32.2): share this 10s config fetch with the TV
+           channel logic instead of a second 30s fetch of the same
+           file (8 -> 6 config fetches/min; channel changes in
+           config now apply within 10s, not 30s). The old 30s
+           poll stays as a fallback if this poll ever stalls. */
+        window.__kaoruConfigAt = Date.now();
+        if(typeof window.__kaoruApplyConfigChannel === "function"){
+          try{ window.__kaoruApplyConfigChannel(cfg); }catch(e){}
+        }
         checkAnnounce(cfg);
         checkRadarTest(cfg);
         checkRainAlertTest(cfg);
@@ -3222,23 +3231,31 @@ if(TV){
       if(!pinned && !remotePin && CHANNELS.length > 1) load(nextHlsIdx(idx));
     }, ROTATE_MS);
     /* config poll: {"channel":"auto"|"mbs"|"fnn"|"nhk-premium"|"now-rock"|"tokyo-mx"|"youtube-kuma"} */
+    function applyConfigChannel(cfg){
+      if(!cfg) return;
+      if(remotePin){ applyRemote(remotePin, true); return; }
+      var want = cfg.channel || "auto";
+      if(want === "auto"){ pinned = null; return; }
+      for(var i = 0; i < CHANNELS.length; i++){
+        if(CHANNELS[i].id === want){
+          if(pinned !== want){ var firstPin = pinned === null; pinned = want; if(!firstPin || idx !== i) load(i); }
+          return;
+        }
+      }
+    }
+    window.__kaoruApplyConfigChannel = applyConfigChannel;
     function pollConfig(){
+      /* Fallback only (1.32.2): pollVersion already fetches
+         config.json every 10s and hands it to
+         applyConfigChannel. Fetch here only if that poll has
+         not succeeded for over 25s, so a stalled pollVersion
+         can never freeze config channel changes. */
+      if(Date.now() - (window.__kaoruConfigAt || 0) < 25000) return;
       var cm = location.pathname.match(/^(.*\/kaoru-weather)(\/|$)/);
       fetch((cm ? cm[1] + "/config.json" : "config.json") +
             "?t=" + Date.now(), {cache:"no-store"})
         .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(cfg){
-          if(!cfg) return;
-          if(remotePin){ applyRemote(remotePin, true); return; }
-          var want = cfg.channel || "auto";
-          if(want === "auto"){ pinned = null; return; }
-          for(var i = 0; i < CHANNELS.length; i++){
-            if(CHANNELS[i].id === want){
-              if(pinned !== want){ var firstPin = pinned === null; pinned = want; if(!firstPin || idx !== i) load(i); }
-              return;
-            }
-          }
-        }).catch(function(){});
+        .then(applyConfigChannel).catch(function(){});
     }
     /* ntfy remote (2026-12-30): phone ?remote=1 page publishes
        a channel id; only REMOTE_CHANNELS ids are accepted.
@@ -3694,7 +3711,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.32.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.32.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
