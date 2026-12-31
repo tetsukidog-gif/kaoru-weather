@@ -340,15 +340,27 @@
      Stack hi/lo on two lines and drop the 雨 label on TV
      (the % alone reads fine under the icon); every line then
      fits the ~44px inner width even with negative temps. */
-  body.tv .dayCard { flex-direction:column; gap:1px; padding:6px 2px;
-    border-radius:18px; overflow:hidden; }
-  body.tv .dayCard .dow { font-size:17px; line-height:1.1; white-space:nowrap; }
-  body.tv .dayCard .wicon { font-size:28px; line-height:1.15; }
+  /* Balanced rows (2026-12-31, Tetsuki: temps look biased /
+     rain % sits too low): the base card uses space-between,
+     which dumped all spare height between the rows and pinned
+     rain % to the card bottom. On TV centre the whole stack
+     with even gaps instead, and centre every row full-width
+     so hi/lo temps line up on the card axis. */
+  body.tv .dayCard { flex-direction:column; justify-content:center;
+    gap:7px; padding:6px 2px; border-radius:18px; overflow:hidden; }
+  body.tv .dayCard .dow { width:100%; text-align:center;
+    font-size:17px; line-height:1.1; white-space:nowrap; }
+  body.tv .dayCard .wicon { width:100%; text-align:center;
+    font-size:30px; line-height:1.15; }
   body.tv .dayCard .wcond { display:none; } /* icon conveys it at this size */
   body.tv .dayCard .wtemp { display:flex; flex-direction:column;
-    font-size:18px; line-height:1.12; white-space:nowrap; }
+    align-items:center; width:100%; text-align:center;
+    font-size:19px; line-height:1.15; white-space:nowrap; }
+  body.tv .dayCard .wtemp .hi, body.tv .dayCard .wtemp .lo {
+    display:block; width:100%; text-align:center; }
   body.tv .dayCard .wtemp .wsep { display:none; }
-  body.tv .dayCard .wrain { font-size:15px; line-height:1.15; white-space:nowrap; }
+  body.tv .dayCard .wrain { width:100%; text-align:center;
+    font-size:16px; line-height:1.15; white-space:nowrap; }
   body.tv .dayCard .wrain .wrainLabel { display:none; }
   /* News ticker along the bottom (TV only, 1.21.0): headlines
      from every category scroll right-to-left; the track holds
@@ -736,7 +748,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.9</div>
+  <div id="patchMark">Version 1.33.10</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -751,7 +763,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ar";
+var PAGE_VERSION = "20261231as";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3999,7 +4011,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.9 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.10 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
