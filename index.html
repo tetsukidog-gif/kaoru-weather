@@ -715,7 +715,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.32.3</div>
+  <div id="patchMark">Version 1.32.4</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -730,7 +730,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ag";
+var PAGE_VERSION = "20261231ah";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3711,7 +3711,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.32.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.32.4 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -14288,7 +14288,28 @@ function announceStart(){
 function announceDone(seq){
   if(seq === announceSeq) announceBusyUntil = 0;
 }
+function announceCurrent(seq){ return seq === announceSeq; }
+/* ANNOUNCE_PREEMPT_INVALIDATES: pausing the current Audio is not
+   enough. A countdown is a chain (piece -> ended -> next piece,
+   error/play-rejection -> speechSynthesis fallback), so a queued
+   ended/error/rejection after the rain alert pauses it would
+   resurrect the countdown over the rain voice (2026-12-31
+   Tetsuki correction: rain announcement and countdown mixed on
+   the SAME device). Every async continuation therefore checks
+   its seq is still current, and preemption clears the chime
+   retry timer that used to bypass the busy guard. */
+function announcePreemptOthers(){
+  chimeSpeakPending = false;
+  playChime._retry = false;
+  if(playChime._retryTimer){ clearTimeout(playChime._retryTimer);
+    playChime._retryTimer = null; }
+  try{ if(chimeAudio) chimeAudio.pause(); }catch(e){}
+  try{ if(countdownAudio) countdownAudio.pause(); }catch(e){}
+  countdownAudio = null;
+  try{ if("speechSynthesis" in window) speechSynthesis.cancel(); }catch(e){}
+}
 function speakCountdownFallback(c, seq){
+  if(!announceCurrent(seq)) return; /* preempted: do not resurrect */
   if(!("speechSynthesis" in window)){ announceDone(seq); return; }
   if(!jaVoice) pickJaVoice();
   if(!jaVoice){ announceDone(seq); duckTvVideo(false); return; }
@@ -14298,13 +14319,16 @@ function speakCountdownFallback(c, seq){
     u.voice = jaVoice; u.lang = jaVoice.lang || "ja-JP";
     u.rate = 0.98 * ANNOUNCE_RATE; u.pitch = 1.05; u.volume = countdownVolume();
     duckTvVideo(true);
-    u.onend = function(){ duckTvVideo(false); announceDone(seq); };
-    u.onerror = function(){ duckTvVideo(false); announceDone(seq); };
+    u.onend = function(){ if(!announceCurrent(seq)) return;
+      duckTvVideo(false); announceDone(seq); };
+    u.onerror = function(){ if(!announceCurrent(seq)) return;
+      duckTvVideo(false); announceDone(seq); };
     speechSynthesis.speak(u);
   }catch(e){}
 }
 var countdownAudio = null;
 function speakCountdown(seq){
+  if(!announceCurrent(seq)) return; /* preempted before starting */
   var c = examCountdown();
   if(!c){ announceDone(seq); duckTvVideo(false); return; }
   var pieces = c.pieces || [];
@@ -14314,16 +14338,26 @@ function speakCountdown(seq){
   duckTvVideo(true);
   var idx = 0;
   var next = function(){
+    if(!announceCurrent(seq)) return; /* rain preempted: chain stops */
     if(idx >= pieces.length){ duckTvVideo(false); announceDone(seq); return; }
     try{
-      countdownAudio = new Audio(COUNTDOWN_SRCS[pieces[idx++]]);
-      countdownAudio.playbackRate = ANNOUNCE_RATE;
-      countdownAudio.volume = countdownVolume();
-      countdownAudio.addEventListener("ended", next);
-      countdownAudio.addEventListener("error", function(){ speakCountdownFallback(c, seq); });
-      var p = countdownAudio.play();
-      if(p && p.catch) p.catch(function(){ speakCountdownFallback(c, seq); });
-    }catch(e){ speakCountdownFallback(c, seq); }
+      var piece = new Audio(COUNTDOWN_SRCS[pieces[idx++]]);
+      countdownAudio = piece;
+      piece.playbackRate = ANNOUNCE_RATE;
+      piece.volume = countdownVolume();
+      piece.addEventListener("ended", function(){
+        if(countdownAudio === piece) countdownAudio = null;
+        next(); });
+      piece.addEventListener("error", function(){
+        if(!announceCurrent(seq)) return;
+        speakCountdownFallback(c, seq); });
+      var p = piece.play();
+      if(p && p.catch) p.catch(function(){
+        /* pause() by a preempting rain alert rejects play();
+           that must not fall back to speech over the rain voice */
+        if(!announceCurrent(seq)) return;
+        speakCountdownFallback(c, seq); });
+    }catch(e){ if(announceCurrent(seq)) speakCountdownFallback(c, seq); }
   };
   next();
 }
@@ -14344,13 +14378,17 @@ function playChime(){
       chimeAudio.volume = chimeVolume();
       /* mp3のあとにカウントダウンを続けて読む */
       chimeAudio.addEventListener("ended", function(){
+        var seq = playChime._seq;
+        if(!announceCurrent(seq)) return; /* preempted by rain */
         if(chimeSpeakPending){ chimeSpeakPending = false;
-          speakCountdown(playChime._seq); }
-        else { duckTvVideo(false); announceDone(playChime._seq); }
+          speakCountdown(seq); }
+        else { duckTvVideo(false); announceDone(seq); }
       });
       chimeAudio.addEventListener("error", function(){
+        var seq = playChime._seq;
+        if(!announceCurrent(seq)) return;
         chimeSpeakPending = false; duckTvVideo(false);
-        announceDone(playChime._seq);
+        announceDone(seq);
       });
     }
     chimeSpeakPending = true;
@@ -14363,6 +14401,7 @@ function playChime(){
     if(p && p.then) p.then(function(){
       audioUnlocked = true; playChime._tries = 0; updateTapHint();
     }).catch(function(){
+      if(!announceCurrent(seq)) return; /* paused by rain: no retry */
       /* Autoplay may unlock a moment later (shell click /
          engagement); retry a few times before giving up so a
          requested announcement is not silently lost. */
@@ -14371,7 +14410,12 @@ function playChime(){
       if(tries <= 4){
         tryAutoUnlockAudio();
         playChime._retry = true; /* own retry passes the busy guard */
-        setTimeout(playChime, 3000);
+        if(playChime._retryTimer) clearTimeout(playChime._retryTimer);
+        playChime._retryTimer = setTimeout(function(){
+          playChime._retryTimer = null;
+          if(!announceCurrent(seq)){ playChime._retry = false; return; }
+          playChime();
+        }, 3000);
         return;
       }
       playChime._tries = 0;
@@ -15956,10 +16000,7 @@ function playRainLoudVoice(){
   /* Rain alert preempts a whisper announcement instead of
      overlapping it (2026-12-31 overlap report). */
   var seq = announceStart();
-  chimeSpeakPending = false;
-  try{ if(chimeAudio) chimeAudio.pause(); }catch(e){}
-  try{ if(countdownAudio) countdownAudio.pause(); }catch(e){}
-  try{ if("speechSynthesis" in window) speechSynthesis.cancel(); }catch(e){}
+  announcePreemptOthers(); /* stop + invalidate chime/countdown chain */
   try{
     if(!rainLoudAudio) rainLoudAudio = new Audio(RAIN_LOUD_SRC);
     rainLoudAudio.volume = 1.0;
@@ -15967,18 +16008,23 @@ function playRainLoudVoice(){
     duckTvVideo(true);
     var plays = 0;
     rainLoudAudio.onended = function(){
+      if(!announceCurrent(seq)) return;
       plays++;
       if(plays < 2){
         rainLoudAudio.currentTime = 0;
         var p2 = rainLoudAudio.play();
-        if(p2 && p2.catch) p2.catch(function(){ duckTvVideo(false); });
+        if(p2 && p2.catch) p2.catch(function(){
+          if(!announceCurrent(seq)) return;
+          duckTvVideo(false); announceDone(seq); });
       } else { duckTvVideo(false); announceDone(seq); }
     };
     rainLoudAudio.onerror = function(){
+      if(!announceCurrent(seq)) return;
       duckTvVideo(false); announceDone(seq); };
     rainLoudAudio.pause(); rainLoudAudio.currentTime = 0;
     var p = rainLoudAudio.play();
     if(p && p.catch) p.catch(function(){
+      if(!announceCurrent(seq)) return;
       duckTvVideo(false); announceDone(seq); });
   }catch(e){ duckTvVideo(false); announceDone(seq); }
 }
