@@ -440,7 +440,14 @@
   /* transparent shield: clicks land on the page (fullscreen + audio
      unlock for the whole page), never on the YouTube player, so the
      video alone cannot go fullscreen (2026-12-29) */
-  #ytShield { position:absolute; inset:0; z-index:2; }
+  #ytShield { position:absolute; inset:0; z-index:3; }
+  /* PREV_VIDEO_COVER (1.33.8, Tetsuki idea): while the centre
+     bezel animates on the hidden frame, keep the PREVIOUS
+     video's thumbnail up instead of black. */
+  #ytCover { position:absolute; inset:0; z-index:1;
+    display:none; background:#000; pointer-events:none; }
+  #ytCover img { width:100%; height:100%; object-fit:cover;
+    display:block; }
   #ytStatus { position:absolute; left:50%; top:46%; z-index:1;
     transform:translateX(-50%); white-space:nowrap;
     text-align:center; font-size:40px; color:rgba(255,255,255,.92);
@@ -729,7 +736,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.7</div>
+  <div id="patchMark">Version 1.33.8</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -744,7 +751,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ap";
+var PAGE_VERSION = "20261231aq";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -997,6 +1004,7 @@ if(TV){
     '<video id="tvVideo" autoplay muted playsinline ' +
     'disableRemotePlayback controlsList="nofullscreen noremoteplayback" ' +
     'title="テレビ映像"></video>' +
+    '<div id="ytCover"><img alt=""></div>' +
     '<div id="ytStatus">映像を読み込み中…</div>' +
     '<div id="djBadge">MIX</div>' +
     '<div id="nicoBadge">FLOAT</div>' +
@@ -1305,13 +1313,14 @@ if(TV){
        its nextVideo toggles stay hidden too. */
     var ytRevealGate = false, ytRevealAt = 0,
         ytRevealDeadline = 0, ytRevealTimer = null,
-        ytRevealHideAt = 0, ytEndHideFor = "";
+        ytRevealHideAt = 0, ytEndHideFor = "", ytRevealedAt = 0, ytCoverId = "";
     function ytRevealCheck(){
       if(!ytRevealGate) return;
       var now = Date.now();
       var fresh = (typeof ytFreshPending !== "undefined" &&
                    ytFreshPending);
-      if(!youtubeActive || !ytFrame){ ytRevealGate = false; return; }
+      if(!youtubeActive || !ytFrame){ ytRevealGate = false;
+        ytCoverHide(); return; }
       /* BEZEL_STRONGER (1.33.7): reveal only once playback
          progress has actually advanced since the hide, so a
          stale "playing" report from the previous song cannot
@@ -1324,6 +1333,8 @@ if(TV){
         ytRevealGate = false;
         if(ytRevealTimer){ clearTimeout(ytRevealTimer);
           ytRevealTimer = null; }
+        ytRevealedAt = Date.now();
+        ytCoverHide();
         ytFrame.style.opacity = "1";
         return;
       }
@@ -1331,19 +1342,41 @@ if(TV){
         ytRevealTimer = setTimeout(function(){
           ytRevealTimer = null; ytRevealCheck(); }, 120);
     }
+    function ytCoverShow(){
+      var c = document.getElementById("ytCover");
+      if(!c) return;
+      var id = ytVideoId || ytCoverId;
+      if(id && /^[A-Za-z0-9_-]{6,20}$/.test(id)){
+        var img = c.querySelector("img");
+        var src = "https://i.ytimg.com/vi/" + id +
+          "/hqdefault.jpg";
+        if(img.getAttribute("src") !== src) img.src = src;
+        c.style.display = "block";
+      } else c.style.display = "none";
+    }
+    function ytCoverHide(){
+      var c = document.getElementById("ytCover");
+      if(c) c.style.display = "none";
+    }
     function ytHideForBezel(){
       if(!youtubeActive || !ytFrame) return;
       if(typeof djFading !== "undefined" && djFading) return;
+      ytCoverShow(); /* PREV_VIDEO_COVER */
       ytRevealGate = true;
       ytRevealHideAt = Date.now();
       ytRevealAt = Date.now() + 1800;
-      ytRevealDeadline = Date.now() + 8000;
+      ytRevealDeadline = Date.now() + 20000; /* BEZEL_QUIET */
       ytFrame.style.opacity = "0";
       ytRevealCheck();
     }
     function ytNotePlayingForReveal(){
       if(!ytRevealGate) return;
-      ytRevealAt = Math.max(ytRevealAt, Date.now() + 1800);
+      /* BEZEL_QUIET (1.33.8): reveal only after a 2.5s quiet
+         period with no state change / toggle. The bezel
+         fires when playback ACTUALLY starts (buffering can
+         delay it seconds past the command), and internal
+         pause/buffering toggles flash it too. */
+      ytRevealAt = Math.max(ytRevealAt, Date.now() + 2500);
       ytRevealCheck();
     }
     /* Every toggle that can flash the bezel pushes the reveal
@@ -1355,7 +1388,7 @@ if(TV){
        exempt -- the MIX ramp sends setVolume every 50ms. */
     function ytNoteToggleForReveal(){
       if(!ytRevealGate) return;
-      ytRevealAt = Math.max(ytRevealAt, Date.now() + 1800);
+      ytRevealAt = Math.max(ytRevealAt, Date.now() + 2500);
       ytRevealDeadline = Math.max(ytRevealDeadline,
         Date.now() + 4000);
       ytRevealCheck();
@@ -1365,7 +1398,7 @@ if(TV){
         func === "loadVideoById" || func === "cueVideoById" ||
         func === "unMute" || func === "mute" ||
         func === "pauseVideo" || func === "seekTo" ||
-        (func === "playVideo" && ytPlayerState !== 1);
+        func === "playVideo"; /* BEZEL_QUIET: stale state=1 exempted real pauses */
       if(toggle){
         ytHideForBezel();
         ytNoteToggleForReveal();
@@ -2271,7 +2304,7 @@ if(TV){
         djBadgeEl.style.display =
           (ytDj && youtubeActive) ? "block" : "none";
     }
-    var djFrame = null, djReady = false, djVideoId = "",
+    var djFrame = null, djReady = false, djVideoId = "", djPlayingSince = 0, djFadeToggleAt = 0,
         djState = -1, djWantPause = false, djFading = false,
         djFadeTimer = null, djSrc = "", djDedupedFor = "",
         djCurrentTime = 0, djPrimed = false, djPrimeAt = 0,
@@ -2618,6 +2651,16 @@ if(TV){
       applyYtCaptions(true);
       incFrame.id = "ytFrame"; oldFrame.id = "ytFrameDj";
       incFrame.style.zIndex = "0"; incFrame.style.opacity = "1";
+      /* BEZEL_QUIET: a late-starting incoming song can finish
+         the audio fade while its bezel still animates; forcing
+         opacity 1 here flashed it. Hold via the reveal gate. */
+      var bezelGateUntil = Math.max(djFadeToggleAt,
+        djPlayingSince || 0) + 2500;
+      if(Date.now() < bezelGateUntil){
+        ytHideForBezel();
+        ytRevealAt = Math.max(ytRevealAt, bezelGateUntil);
+        ytRevealHideAt = 0;
+      }
       incFrame.style.visibility = "visible";
       ytReady = true; ytWasPlaying = true; ytShuffleSent = true;
       ytVideoId = djVideoId;
@@ -2709,7 +2752,7 @@ if(TV){
          hold the picture flip until 1s after the toggle;
          the audio ramp below is unchanged. A redundant
          playVideo on an already-playing preload is skipped. */
-      var djToggleAt = Date.now();
+      var djToggleAt = Date.now(); djFadeToggleAt = djToggleAt;
       if(djState !== 1) djCommand("playVideo");
       /* Wait until the incoming song is really playing AND its
          clock is advancing before ramping. The old fixed cap
@@ -2818,7 +2861,7 @@ if(TV){
            play/unMute bezel was still animating. The picture
            now never flips before toggle+1.8s on either path;
            audio ramp is unchanged. */
-        var vpToggle = (now - djToggleAt - 1800) / 350;
+        var vpToggle = (now - Math.max(djToggleAt, djPlayingSince || 0) - 2500) / 350; /* BEZEL_QUIET */
         if(endAt) vp = Math.min((p - 0.4) / 0.15, vpToggle);
         else vp = vpToggle;
         incFrame.style.opacity =
@@ -2856,6 +2899,9 @@ if(TV){
         if(typeof info.playerState === "number" &&
            info.playerState !== djState){
           djState = info.playerState; djStateAt = Date.now();
+          /* BEZEL_QUIET: bezel fires at actual play start,
+             which buffering can delay past the command. */
+          djPlayingSince = djState === 1 ? Date.now() : 0;
         }
         if(info.videoData && info.videoData.video_id &&
            info.videoData.video_id !== djVideoId){
@@ -3108,8 +3154,15 @@ if(TV){
         if(typeof info.playerState === "number"){
           var ytPrevState = ytPlayerState;
           ytPlayerState = info.playerState;
-          if(info.playerState === 1 && ytPrevState !== 1)
-            ytNotePlayingForReveal();
+          if(info.playerState !== ytPrevState){
+            if(info.playerState === 1) ytNotePlayingForReveal();
+            else if(ytRevealGate) ytNoteToggleForReveal();
+            else if((info.playerState === 2 ||
+                      info.playerState === 3) &&
+                    Date.now() - ytRevealedAt < 4000 &&
+                    !(typeof djFading !== "undefined" && djFading))
+              ytHideForBezel(); /* BEZEL_QUIET internal pause */
+          }
         }
         if(typeof info.duration === "number" && info.duration > 0)
           ytDuration = info.duration;
@@ -3127,8 +3180,8 @@ if(TV){
              song is playing and its bezel is over. A MIX swap
              sets ytVideoId itself first, so it does not
              re-trigger here. */
-          if(ytVideoId && !(typeof djFading !== "undefined" &&
-                            djFading)) ytHideForBezel();
+          if(!(typeof djFading !== "undefined" && djFading))
+            ytHideForBezel(); /* BEZEL_QUIET */
           ytVideoId = info.videoData.video_id;
           ytDuration = (typeof info.duration === "number" &&
             info.duration > 0) ? info.duration : 0;
@@ -3275,7 +3328,7 @@ if(TV){
           }catch(e){}
         }
         var ytWillReload = ytFrame.src !== ytSrc;
-        ytCurrentSrc = ytSrc; ytVideoId = "";
+        ytCurrentSrc = ytSrc; ytCoverId = ytVideoId; ytVideoId = "";
         ytRefreshRecent();
         ytFreshPending = ytWillReload &&
           ytSrc.indexOf("list=") >= 0 && (ytShuffle || ytDj);
@@ -3314,6 +3367,7 @@ if(TV){
         return;
       }
       youtubeActive = false;
+      ytCoverHide();
       updateDjBadge();
       nicoStop();
       djReset();
@@ -3929,7 +3983,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.7 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.8 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
