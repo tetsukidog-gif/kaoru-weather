@@ -715,7 +715,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.32.0</div>
+  <div id="patchMark">Version 1.32.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -730,7 +730,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ad";
+var PAGE_VERSION = "20261231ae";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3694,7 +3694,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.32.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.32.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -14193,16 +14193,15 @@ function updateExamCountdown(){
 /* 日数は毎日変わるので、四国めたんの事前生成素材を組み立てて読む。
    素材が無い場合のみ端末の speechSynthesis にフォールバック。 */
 var ANNOUNCE_RATE = 1.15; /* 声かけ・カウントダウン共通の早口再生速度 */
-/* ゆうりへのメッセージ音量は従来の4分の1 (2026-12-29):
-   声かけ 0.85->0.2125、カウントダウン 0.9->0.225。
-   雨1時間前の大音量アラートは別 (volume 1.0)。 */
-var CHIME_VOLUME = 0.16, COUNTDOWN_VOLUME = 0.17;
-/* TV boost (2026-12-30, Tetsuki "sasayaki kikoenai / ookiku
-   shite ii"): the whisper levels were set for the phone next
-   to Yuuri; on the TV across the room they were inaudible.
-   Phone keeps the quiet levels. */
+/* スマホのささやき音量は最大 1.0 (2026-12-31 テツキ指示
+   「スマホのささやき音マックス」)。声かけ・カウントダウン・
+   speechSynthesisフォールバック共通。TVは下の関数で別設定。
+   雨1時間前の大音量アラートも volume 1.0。 */
+var CHIME_VOLUME = 1.0, COUNTDOWN_VOLUME = 1.0; /* phone max (2026-12-31) */
+/* TV levels stay as set 2026-12-30 (0.9 / 0.95); only the
+   phone was raised to max 1.0 on 2026-12-31. */
 function chimeVolume(){ return TV ? 0.9 : CHIME_VOLUME; }
-function countdownVolume(){ return TV ? 0.95 : COUNTDOWN_VOLUME; } /* さらに半分 (2026-12-29 ささやき音大きい) */
+function countdownVolume(){ return TV ? 0.95 : COUNTDOWN_VOLUME; }
 /* TV video sound: muted autoplay; a click turns it on at 0.5.
    While an announcement plays, duck it to 0.08 so the voice
    stays clear, then restore. Phone mode has no video. */
