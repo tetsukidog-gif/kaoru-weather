@@ -715,7 +715,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.2</div>
+  <div id="patchMark">Version 1.33.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -730,7 +730,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231ak";
+var PAGE_VERSION = "20261231al";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1960,6 +1960,18 @@ if(TV){
         "?autoplay=1&mute=1&fs=0&rel=0&enablejsapi=1";
     }
     function ytAddParams(src){
+      /* Hide YouTube's own controls (2026-12-31 report: a
+         pause/stop mark flashes in the centre when playback
+         starts). controls=0 is the official player parameter
+         for not displaying the controls; every YouTube embed
+         (front, DJ preload, queue, custom channel) is built
+         through here, so one place covers all start paths:
+         fresh load, playlist advance, single video, MIX
+         swap and channel switch. Playback is driven by the
+         remote/API, never by the native controls (the frame
+         is pointer-events:none under the shield). */
+      if(src.indexOf("controls=") < 0)
+        src += "&controls=0";
       if(src.indexOf("cc_load_policy=") < 0)
         src += "&cc_load_policy=" + (ytCaptions ? "1" : "0");
       if(src.indexOf("cc_lang_pref=") < 0)
@@ -3751,7 +3763,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
