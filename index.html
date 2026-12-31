@@ -736,7 +736,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.8</div>
+  <div id="patchMark">Version 1.33.9</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -751,7 +751,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231aq";
+var PAGE_VERSION = "20261231ar";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1313,14 +1313,15 @@ if(TV){
        its nextVideo toggles stay hidden too. */
     var ytRevealGate = false, ytRevealAt = 0,
         ytRevealDeadline = 0, ytRevealTimer = null,
-        ytRevealHideAt = 0, ytEndHideFor = "", ytRevealedAt = 0, ytCoverId = "";
+        ytRevealHideAt = 0, ytEndHideFor = "", ytRevealedAt = 0, ytCoverId = "",
+        ytRevealHardAt = 0; /* COVER_HARD_CAP */
     function ytRevealCheck(){
       if(!ytRevealGate) return;
       var now = Date.now();
       var fresh = (typeof ytFreshPending !== "undefined" &&
                    ytFreshPending);
       if(!youtubeActive || !ytFrame){ ytRevealGate = false;
-        ytCoverHide(); return; }
+        ytRevealHardAt = 0; ytCoverHide(); return; }
       /* BEZEL_STRONGER (1.33.7): reveal only once playback
          progress has actually advanced since the hide, so a
          stale "playing" report from the previous song cannot
@@ -1330,7 +1331,7 @@ if(TV){
       var progressed = ytLastProgressAt >= ytRevealHideAt;
       if((ytPlayerState === 1 && now >= ytRevealAt && !fresh &&
           progressed) || now >= ytRevealDeadline){
-        ytRevealGate = false;
+        ytRevealGate = false; ytRevealHardAt = 0;
         if(ytRevealTimer){ clearTimeout(ytRevealTimer);
           ytRevealTimer = null; }
         ytRevealedAt = Date.now();
@@ -1362,10 +1363,23 @@ if(TV){
       if(!youtubeActive || !ytFrame) return;
       if(typeof djFading !== "undefined" && djFading) return;
       ytCoverShow(); /* PREV_VIDEO_COVER */
-      ytRevealGate = true;
-      ytRevealHideAt = Date.now();
-      ytRevealAt = Date.now() + 1800;
-      ytRevealDeadline = Date.now() + 20000; /* BEZEL_QUIET */
+      /* COVER_HARD_CAP (1.33.9, Tetsuki "eizou kawaranai"):
+         repeated hides (unMute retries, fresh-skip nextVideo,
+         state flicker) used to reset the 20s deadline and the
+         quiet period kept extending, so the previous-video
+         cover could stay up indefinitely and the picture
+         never changed. A gate now has a hard cap of 7s from
+         its FIRST hide: re-hiding while gated resets nothing,
+         and no extension may pass the cap. Revealing at the
+         cap may let a late bezel flash briefly, but a frozen
+         picture is worse. */
+      if(!ytRevealGate){
+        ytRevealGate = true;
+        ytRevealHideAt = Date.now();
+        ytRevealAt = Date.now() + 1800;
+        ytRevealHardAt = Date.now() + 7000;
+        ytRevealDeadline = ytRevealHardAt; /* BEZEL_QUIET */
+      }
       ytFrame.style.opacity = "0";
       ytRevealCheck();
     }
@@ -1376,7 +1390,8 @@ if(TV){
          fires when playback ACTUALLY starts (buffering can
          delay it seconds past the command), and internal
          pause/buffering toggles flash it too. */
-      ytRevealAt = Math.max(ytRevealAt, Date.now() + 2500);
+      ytRevealAt = Math.min(ytRevealHardAt || Infinity,
+        Math.max(ytRevealAt, Date.now() + 2500));
       ytRevealCheck();
     }
     /* Every toggle that can flash the bezel pushes the reveal
@@ -1388,9 +1403,10 @@ if(TV){
        exempt -- the MIX ramp sends setVolume every 50ms. */
     function ytNoteToggleForReveal(){
       if(!ytRevealGate) return;
-      ytRevealAt = Math.max(ytRevealAt, Date.now() + 2500);
-      ytRevealDeadline = Math.max(ytRevealDeadline,
-        Date.now() + 4000);
+      /* COVER_HARD_CAP: extensions stop at the hard cap. */
+      ytRevealAt = Math.min(ytRevealHardAt || Infinity,
+        Math.max(ytRevealAt, Date.now() + 2500));
+      ytRevealDeadline = ytRevealHardAt || ytRevealDeadline;
       ytRevealCheck();
     }
     function ytCommand(func, args){
@@ -2658,7 +2674,8 @@ if(TV){
         djPlayingSince || 0) + 2500;
       if(Date.now() < bezelGateUntil){
         ytHideForBezel();
-        ytRevealAt = Math.max(ytRevealAt, bezelGateUntil);
+        ytRevealAt = Math.min(ytRevealHardAt || Infinity,
+          Math.max(ytRevealAt, bezelGateUntil));
         ytRevealHideAt = 0;
       }
       incFrame.style.visibility = "visible";
@@ -3157,11 +3174,10 @@ if(TV){
           if(info.playerState !== ytPrevState){
             if(info.playerState === 1) ytNotePlayingForReveal();
             else if(ytRevealGate) ytNoteToggleForReveal();
-            else if((info.playerState === 2 ||
-                      info.playerState === 3) &&
-                    Date.now() - ytRevealedAt < 4000 &&
-                    !(typeof djFading !== "undefined" && djFading))
-              ytHideForBezel(); /* BEZEL_QUIET internal pause */
+            /* COVER_HARD_CAP: no re-hide on internal pause /
+               buffering after reveal. That cycle (reveal ->
+               buffering -> cover -> reveal) could keep the
+               picture frozen on the previous thumbnail. */
           }
         }
         if(typeof info.duration === "number" && info.duration > 0)
@@ -3983,7 +3999,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.8 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.9 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
