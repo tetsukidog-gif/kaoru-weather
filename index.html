@@ -729,7 +729,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.5</div>
+  <div id="patchMark">Version 1.33.6</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -744,7 +744,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231an";
+var PAGE_VERSION = "20261231ao";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -1940,12 +1940,10 @@ if(TV){
         } else if(list){
           nicoForId = vid;
           showRemoteStatus(
-            "\u30b3\u30e1\u30f3\u30c8\u6d41\u3057: " +
-            "\u65e5\u672c\u8a9e\u30b3\u30e1\u30f3\u30c8\u304c\u3042\u308a\u307e\u305b\u3093");
+            "FLOAT: No Japanese comments");
         } else {
           showRemoteStatus(
-            "\u30b3\u30e1\u30f3\u30c8\u6d41\u3057: " +
-            "\u53d6\u5f97\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f");
+            "FLOAT: Could not load comments");
         }
       });
     }
@@ -3478,20 +3476,20 @@ if(TV){
           }
           if(cmdObj.cmd === "next"){
             if(djQueueNext()){
-              showRemoteStatus("リモコン受信: 次の動画へ");
+              showRemoteStatus("REMOTE: NEXT");
             } else if(ytQueueAdvance()){
-              showRemoteStatus("リモコン受信: 次の動画へ");
+              showRemoteStatus("REMOTE: NEXT");
             } else if(youtubeActive && ytFrame &&
                       !ytIsPlaylist() && ytQueueResumeAdvance()){
               /* Single video: nextVideo is a no-op there, so
                  resume the kept music queue instead. */
-              showRemoteStatus("リモコン受信: 次の動画へ");
+              showRemoteStatus("REMOTE: NEXT");
             } else if(youtubeActive && ytFrame &&
                       !ytIsPlaylist() && ytNextFallback()){
               /* Single video and no queue left (cleared by an
                  older build): resume the last playlist /
                  music random instead of a dead nextVideo. */
-              showRemoteStatus("\u30ea\u30e2\u30b3\u30f3\u53d7\u4fe1: \u6b21\u306e\u52d5\u753b\u3078");
+              showRemoteStatus("REMOTE: NEXT");
             } else if(youtubeActive && ytFrame){
               if(!ytReady) ytSend({event:"listening",
                 id:"ytFrame", channel:"widget"});
@@ -3514,10 +3512,10 @@ if(TV){
                 if(ytIsPlaylist()) load(idx);
                 else ytNextFallback();
               }, 5000);
-              showRemoteStatus("リモコン受信: 次の動画へ");
+              showRemoteStatus("REMOTE: NEXT");
             } else {
               showRemoteStatus(
-                "リモコン受信: 次の動画へ（YouTube再生中のみ）");
+                "REMOTE: NEXT (YouTube only)");
             }
             return;
           }
@@ -3557,7 +3555,7 @@ if(TV){
                  press; shuffle now only reorders upcoming
                  songs, and DJ preload dedupe keeps it random. */
             }
-            showRemoteStatus("リモコン受信: ランダム再生 " +
+            showRemoteStatus("REMOTE: RANDOM " +
               (ytShuffle ? "ON" : "OFF"));
             return;
           }
@@ -3567,7 +3565,7 @@ if(TV){
             try{ localStorage.setItem("kaoruYtCaptions",
               ytCaptions ? "1" : "0"); }catch(e){}
             if(youtubeActive && ytFrame) applyYtCaptions(true);
-            showRemoteStatus("リモコン受信: 字幕 " +
+            showRemoteStatus("REMOTE: CAPTIONS " +
               (ytCaptions ? "ON" : "OFF"));
             return;
           }
@@ -3584,7 +3582,7 @@ if(TV){
                 ytCommand("setVolume", [ytVolume()]);
             }
             updateDjBadge();
-            showRemoteStatus("リモコン受信: DJ再生 " +
+            showRemoteStatus("REMOTE: MIX " +
               (ytDj ? "ON" : "OFF"));
             return;
           }
@@ -3601,11 +3599,11 @@ if(TV){
               }
               else if(!youtubeActive)
                 showRemoteStatus(
-                  "リモコン受信: コメント表示 ON（YouTube再生中のみ）");
-              else showRemoteStatus("リモコン受信: コメント表示 ON");
+                  "REMOTE: FLOAT ON (YouTube only)");
+              else showRemoteStatus("REMOTE: FLOAT ON");
             } else {
               nicoStop();
-              showRemoteStatus("リモコン受信: コメント表示 OFF");
+              showRemoteStatus("REMOTE: FLOAT OFF");
             }
             return;
           }
@@ -3624,7 +3622,7 @@ if(TV){
             if(TV){
               try{ localStorage.setItem("kaoruVisible",
                 cmdObj.on ? "1" : "0"); }catch(e){}
-              showRemoteStatus("リモコン受信: かおる " +
+              showRemoteStatus("REMOTE: KAORU " +
                 (cmdObj.on ? "ON" : "OFF"));
             }
             return;
@@ -3687,8 +3685,8 @@ if(TV){
           }catch(e){}
           load(qi);
           updateDjBadge();
-          if(!quiet) showRemoteStatus("リモコン受信: " + qName +
-            "（かぶらない順）");
+          if(!quiet) showRemoteStatus("REMOTE: " + qName +
+            " (no-repeat order)");
           return;
         }
         var ch = remoteCustomChannel(id);
@@ -3714,7 +3712,7 @@ if(TV){
         remotePin = id;
         try{ localStorage.setItem("kaoruRemoteChannel", id); }catch(e){}
         if(idx !== ci || (cChanged && !quiet)) load(ci);
-        if(!quiet) showRemoteStatus("リモコン受信: " + ch.name);
+        if(!quiet) showRemoteStatus("REMOTE: " + ch.name);
         return;
       }
       var ok = false;
@@ -3726,7 +3724,7 @@ if(TV){
         if(remotePin){ remotePin = null;
           try{ localStorage.removeItem("kaoruRemoteChannel"); }catch(e){}
           pollConfig(); }
-        if(!quiet) showRemoteStatus("リモコン受信: 自動・設定に戻す");
+        if(!quiet) showRemoteStatus("REMOTE: AUTO / RESET");
         return;
       }
       for(var i = 0; i < CHANNELS.length; i++){
@@ -3736,7 +3734,7 @@ if(TV){
           remotePin = id;
           try{ localStorage.setItem("kaoruRemoteChannel", id); }catch(e){}
           if(idx !== i || (changed && !quiet)) load(i);
-          if(!quiet) showRemoteStatus("リモコン受信: " + CHANNELS[i].name);
+          if(!quiet) showRemoteStatus("REMOTE: " + CHANNELS[i].name);
           return;
         }
       }
@@ -3864,7 +3862,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.5 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.6 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
