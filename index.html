@@ -748,7 +748,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.34.0</div>
+  <div id="patchMark">Version 1.34.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -763,7 +763,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20270101c";
+var PAGE_VERSION = "20270101d";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -4072,7 +4072,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.34.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.34.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -17168,7 +17168,8 @@ function updateExamCountdown(){
 }
 /* 日数は毎日変わるので、四国めたんの事前生成素材を組み立てて読む。
    素材が無い場合のみ端末の speechSynthesis にフォールバック。 */
-var ANNOUNCE_RATE = 1.15; /* 声かけ・カウントダウン共通の早口再生速度 */
+var ANNOUNCE_RATE = 1.15; /* カウントダウンの早口再生速度（現状維持） */
+var CHIME_RATE = 1.0; /* ゆうり声かけは聞き取りやすく少しゆっくり (2027-01-01) */
 /* スマホのささやき音量は最大 1.0 (2026-12-31 テツキ指示
    「スマホのささやき音マックス」)。声かけ・カウントダウン・
    speechSynthesisフォールバック共通。TVは下の関数で別設定。
@@ -17335,7 +17336,7 @@ function playChime(){
     if(!chimeAudio || chimeAudio.src !== src){
       chimeAudio = new Audio(src);
       chimeAudio.preload = "auto";
-      chimeAudio.playbackRate = ANNOUNCE_RATE;
+      chimeAudio.playbackRate = CHIME_RATE;
       chimeAudio.volume = chimeVolume();
       /* mp3のあとにカウントダウンを続けて読む */
       chimeAudio.addEventListener("ended", function(){
@@ -17357,7 +17358,7 @@ function playChime(){
     chimeSpeakPending = true;
     duckTvVideo(true);
     chimeAudio.volume = chimeVolume();
-    chimeAudio.playbackRate = ANNOUNCE_RATE;
+    chimeAudio.playbackRate = CHIME_RATE;
     chimeAudio.pause();
     chimeAudio.currentTime = 0;
     var p = chimeAudio.play();
