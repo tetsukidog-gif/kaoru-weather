@@ -748,7 +748,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.11</div>
+  <div id="patchMark">Version 1.33.12</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -763,7 +763,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20261231at";
+var PAGE_VERSION = "20270101a";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -4055,7 +4055,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.11 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.12 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -15239,10 +15239,14 @@ function fetchWeather(){
     state.hourly = d.hourly;
     var rows = windowHourly(d.hourly);
     drawTempGraph(rows); drawRainGraph(rows);
+    lastWeatherOkAt = Date.now(); /* RAIN_STALE_GUARD */
     setRainInfo(rainInfoFromHourly(d.hourly));
     noteUpdate("weather",
       [cur.temperature_2m,cond,daily.temperature_2m_max[ti]].join("|"));
-  }).catch(function(){ /* keep last shown values */ });
+  }).catch(function(){ /* keep last shown values, but a rain
+       judgement older than RAIN_STALE_MS expires (RAIN_STALE_GUARD) */
+    if(Date.now() - lastWeatherOkAt > RAIN_STALE_MS) setRainInfo(null);
+  });
 }
 
 /* ---------- rain radar (JMA tiles + GSI pale, both CORS *) ----------
@@ -15252,6 +15256,13 @@ function fetchWeather(){
    are sampled for the rain-approach judgement. */
 var RZ = 8, RPW = 1520, RPH = 868;
 var lastRadarFetchAt = 0;
+/* RAIN_STALE_GUARD (2027-01-01 "昨日の雨をまだアナウンスしてる"):
+   rain judgements must expire when their source stops updating.
+   A failed/hung fetch used to keep yesterday's forecastRain /
+   radarRain (and its warn text) forever, because both judgements
+   had to clear for rain mode to exit and neither ever did. */
+var lastWeatherOkAt = 0, lastRadarOkAt = 0;
+var RAIN_STALE_MS = 35*60000;
 function tileXY(lat, lon, z){
   var n = Math.pow(2,z);
   var x = (lon+180)/360*n;
@@ -15332,12 +15343,20 @@ function fetchRadar(){
     });
   }).then(function(res){
     if(res.built && res.built.length){
+      lastRadarOkAt = Date.now(); /* RAIN_STALE_GUARD */
       state.radarFrames = res.built; state.radarIndex = 0;
       noteUpdate("radar", res.sig);
       checkRadarRain();
       drawRadar();
     }
-  }).catch(function(){ /* keep previous frames */ });
+  }).catch(function(){ /* keep previous frames for display, but
+       expire the radar rain judgement when stale (RAIN_STALE_GUARD) */
+    if(Date.now() - lastRadarOkAt > RAIN_STALE_MS){
+      radarRain = false;
+      if(!forecastRain) state.rainInfo = null;
+      updateRainMode();
+    }
+  });
 }
 function buildRadarFrames(frames){
   var cxy = tileXY(LAT, LON, RZ);
@@ -15404,7 +15423,8 @@ function buildRadarFrames(frames){
         var aw=c.measureText(attr).width;
         c.fillStyle="rgba(6,8,12,.59)"; c.fillRect(RPW-aw-24,RPH-44,aw+24,44);
         c.fillStyle="#d2d8e0"; c.fillText(attr, RPW-aw-12, RPH-12);
-        return {canvas:cv, kind:fr.kind, mins:fr.mins, rainNear:fr.rainNear};
+        return {canvas:cv, kind:fr.kind, mins:fr.mins, valid:fr.valid,
+                rainNear:fr.rainNear}; /* RAIN_STALE_GUARD: valid kept */
       });
     });
     return Promise.all(jobs);
@@ -16288,6 +16308,8 @@ function updateRainMode(){
       if(forecastRain || radarRain){ rainClearSince = 0; return; }
       rainClearSince = 0;
       rainMode = false;
+      /* RAIN_STALE_GUARD: episode over, next rain may alert again */
+      try{ localStorage.removeItem("kaoruRainLoudLastAt"); }catch(e){}
       if(HOLD || FORCE_SCREEN) return;
       /* rain stopped: back to normal 2-screen cycle. If the
          radar screen is not showing, keep the current screen
@@ -16325,10 +16347,22 @@ function maybeRainLoudAlert(info){
   var startAt = info.startAt;
   if(!startAt) return;
   var mins = (startAt - Date.now())/60000;
-  if(mins > 60 || mins < -30) return; /* 1時間前〜降り始め30分後まで */
+  /* RAIN_STALE_GUARD: this voice says "あと1時間ほどで雨", so it
+     is only for rain that has not started yet. Radar "actual"
+     hits used to pass startAt=now every fetch, the hour-bucket
+     key changed hourly, and yesterday's rain kept announcing
+     itself every hour. Past start = screen/chime only, no voice. */
+  if(mins > 60 || mins < 0) return;
   var key = "kaoru-rain-loud-" + Math.round(startAt/3600000);
   try{ if(localStorage.getItem(key)) return; }catch(e){}
-  try{ localStorage.setItem(key, String(Date.now())); }catch(e){}
+  /* Same-episode cooldown: radar forecast startAt slides forward
+     on every fetch, so the hour key alone cannot dedupe. One
+     loud alert per rain episode (cleared when rain mode exits),
+     at most one per 6h even if the exit was missed. */
+  try{
+    var lastLoud = +localStorage.getItem("kaoruRainLoudLastAt") || 0;
+    if(Date.now() - lastLoud < 6*3600000) return;
+  }catch(e){}
   /* レーダー画面を出す (通常の割り込みクールダウンとは別に) */
   if(curScreen !== 2){
     lastInterruptAt = Date.now();
@@ -16336,7 +16370,12 @@ function maybeRainLoudAlert(info){
     showScreen(2, true);
     scheduleRotate();
   }
-  if(isQuietHours()) return; /* 夜間は画面のみ */
+  if(isQuietHours()) return; /* 夜間は画面のみ。記録しないので
+     06:00以降まだ降り始め前なら改めて鳴らせる (RAIN_STALE_GUARD) */
+  try{
+    localStorage.setItem(key, String(Date.now()));
+    localStorage.setItem("kaoruRainLoudLastAt", String(Date.now()));
+  }catch(e){}
   playRainLoudVoice();
 }
 function playRainLoudVoice(){
@@ -16391,14 +16430,24 @@ function setRainInfo(info){
   if(!info){
     forecastRain = false;
     if(!radarRain) state.rainInfo = null;
+    else if(state.rainInfo && state.rainInfo.source !== "radar"){
+      /* RAIN_STALE_GUARD: forecast expired but radar still sees
+         rain. Replace yesterday's forecast text ("○時ごろから雨 /
+         降水確率100%") with the current radar judgement instead
+         of keeping it on screen indefinitely. */
+      checkRadarRain();
+      return;
+    }
     updateRainMode();
     return;
   }
   {
     state.rainInfo = info;
     if(info.source !== "radar") forecastRain = true;
-    var head = info.startH!=null ?
-      info.startH+"時ごろから雨" : "雨が近づいています";
+    var head = (info.startAt && info.startAt <= Date.now()) ?
+      "雨が降っています" :
+      info.startH!=null ? info.startH+"時ごろから雨" :
+      "雨が近づいています"; /* RAIN_STALE_GUARD */
     $("warnHead").textContent = head;
     var sub = "";
     if(info.endH!=null) sub += "雨は"+info.endH+"時ごろまで<br>";
@@ -16411,21 +16460,35 @@ function setRainInfo(info){
 /* Radar-based trigger: rain pixels near Fukuyama in the actual
    frame, or in a forecast frame within 120 minutes. */
 function checkRadarRain(){
-  var hit = null;
+  /* RAIN_STALE_GUARD: judge each frame by its valid time against
+     NOW, not by mins-from-anchor. An old actual frame (fetch
+     failing / device asleep) or a forecast frame whose valid
+     time has passed must not keep yesterday's rain alive. */
+  var hit = null, hitMins = 0, nowMs = Date.now();
   state.radarFrames.forEach(function(fr){
     if(hit) return;
-    if(fr.kind==="actual" && fr.rainNear > 0.005) hit = fr;
-    else if(fr.kind==="forecast" && fr.mins<=120 && fr.rainNear > 0.02) hit = fr;
+    var mins = fr.valid ? (tsToDate(fr.valid).getTime()-nowMs)/60000
+                        : fr.mins;
+    if(fr.kind==="actual" && mins >= -30 && fr.rainNear > 0.005){
+      hit = fr; hitMins = mins;
+    } else if(fr.kind==="forecast" && mins >= -15 && mins <= 120 &&
+              fr.rainNear > 0.02){
+      hit = fr; hitMins = mins;
+    }
   });
   radarRain = !!hit;
-  if(hit && !state.rainInfo){
-    var startH = new Date(Date.now()+Math.max(0,hit.mins)*60000).getHours();
-    setRainInfo({source:"radar", startH:startH, endH:null,
-                 startAt:Date.now()+Math.max(0,hit.mins)*60000,
-                 maxProb: null});
-  } else if(hit && state.rainInfo) {
+  if(hit && (!state.rainInfo || !forecastRain ||
+             state.rainInfo.source === "radar")){
+    /* No info, or the stored info is an expired forecast / older
+       radar judgement: refresh the warn text from this frame. */
+    var startAt = nowMs + hitMins*60000;
+    setRainInfo({source:"radar",
+                 startH:new Date(startAt).getHours(), endH:null,
+                 startAt:startAt, maxProb:null});
+  } else if(hit) {
+    /* Forecast judgement owns this episode and its loud alert;
+       radar must not re-alert with a sliding startAt. */
     updateRainMode();
-    maybeRainLoudAlert({startAt:Date.now()+Math.max(0,hit.mins)*60000});
   } else if(!hit){
     if(!forecastRain) state.rainInfo = null;
     updateRainMode();
@@ -16856,6 +16919,17 @@ setInterval(fetchWeather, 10*60000);
    judgement from the 10-min weather fetch also enters rain
    mode). Checked once a minute against the last fetch. */
 setInterval(function(){
+  /* RAIN_STALE_GUARD sweep: even if a fetch hangs or the device
+     slept, judgements whose source is >35min old expire, so rain
+     mode can exit (20-min clear hold) instead of announcing
+     yesterday's rain all day. */
+  if(forecastRain && Date.now() - lastWeatherOkAt > RAIN_STALE_MS)
+    setRainInfo(null);
+  if(radarRain && Date.now() - lastRadarOkAt > RAIN_STALE_MS){
+    radarRain = false;
+    if(!forecastRain) state.rainInfo = null;
+    updateRainMode();
+  }
   var elapsed = Date.now() - lastRadarFetchAt;
   if(rainMode ? elapsed >= 15*60000 : elapsed >= 60*60000)
     fetchRadar();
