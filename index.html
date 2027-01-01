@@ -748,7 +748,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.34.3</div>
+  <div id="patchMark">Version 1.35.0</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -763,7 +763,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20270101f";
+var PAGE_VERSION = "20270101g";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -878,7 +878,7 @@ if(/[?&]remote=1/.test(location.search)){
     if(typeof tryAutoUnlockAudio === "function") tryAutoUnlockAudio();
     setTimeout(function(){
       if(typeof playChime === "function"){
-        try{ lastChimeAt = Date.now(); }catch(e){}
+        try{ noteChimeAt(Date.now()); }catch(e){}
         playChime();
       }
     }, 600);
@@ -4092,7 +4092,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.34.3 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.35.0 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -4112,6 +4112,9 @@ function pad2(n){ return (n<10?"0":"")+n; }
    The first load only sets the baseline. */
 var audioCtx = null, audioUnlocked = false, chimeConfirmPlayed = false;
 var lastChimeAt = 0, CHIME_MIN_MS = 30*60000;
+try{ lastChimeAt = +localStorage.getItem("kaoruLastChimeAt") || 0; }catch(e){}
+function noteChimeAt(t){ lastChimeAt = t || Date.now();
+  try{ localStorage.setItem("kaoruLastChimeAt", String(lastChimeAt)); }catch(e){} }
 var seenSig = {weather:null, news:null, radar:null};
 function isQuietHours(){ var h = new Date().getHours(); return h>=22 || h<6; }
 /* Voice chime: ゆうり向け声かけ18件（ずんだもん ささやき style 22、5.vvm、
@@ -7690,6 +7693,7 @@ var CHIME_SRCS = [
   "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NUxHwQuE4cBBDGJFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV"+
   "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV"
 ];
+var CHIME_TEXTS = ["ゆうり、今日の分やろう。", "本番近いよ。甘えなし。", "集中。終わったらごはん。", "サボると困るのは自分だよ。", "ラストスパート。手抜きなし。", "ゆうり、やる気スイッチ押した。あとは手だけ。", "勉強、はじめました。冷やし中華じゃないよ。", "ゆうり、推しは未来の自分だよ。", "一問解けば、流れ変わるよ。", "さぼりはバグ。修正していこう。", "ゆうり、レベル上げの時間だよ。", "覚えたら勝ち。忘れたら復習。", "集中モード、オン。通知はオフ。", "ゆうり、今日の敵はスマホだよ。", "まずは五分。五分だけ本気。", "ゆうり、合格フラグ立てに行こう。", "草生やす前に、答え生やそう。", "未来のゆうりが、ありがとうって言ってる。"];
 var lastChimeIndex = -1;
 try{ lastChimeIndex = parseInt(localStorage.getItem("kaoruYuuriChimeLast"), 10); }catch(e){}
 if(!(lastChimeIndex >= 0 && lastChimeIndex < CHIME_SRCS.length)) lastChimeIndex = -1;
@@ -17559,6 +17563,8 @@ function playChime(){
   playChime._retry = false;
   var seq = announceStart();
   playChime._seq = seq;
+  noteChimeAt(Date.now());
+  setTimeout(publishAnnounceStatus, 500);
   try{
     var src = (playChime._retry && playChime._src) ? playChime._src : randomChimeSrc();
     playChime._src = src;
@@ -17648,11 +17654,120 @@ function playOneOffLoudWhisper(tries){
     });
   }catch(e){ announceDone(seq); }
 }
+
+/* ---------- アナウンス予定Space連携 (2027-01-01) ----------
+   Space「アナウンス予定」から任意コメントを受け、予定状態を返す。
+   専用トピック（TVリモコン用と分離）。スマホのみが話す。
+   say: {"t":"say","text":"..","loud":bool,"n":ms}
+     - text 1-120字、制御文字除去、nonce単調増加で二重再生防止
+     - 鮮度10分（オフライン復帰直後でも1回だけ）
+     - 通常音量0.5、大音量指定時のみ1.0。再生中は終わるまで待つ
+   statusRequest: {"t":"statusRequest","n":ms} -> announceStatusを返す
+   announceStatus: lastChimeAt/quiet/busy/countdown/lastText/version
+   予定の実体: 内容変化時・最短30分間隔・22-06時なし（maybeChime）。
+   Spaceは lastChimeAt から「最短の次回/その次」を計算する。 */
+var ANNOUNCE_TOPIC = REMOTE_TOPIC + "-announce";
+function announceStatusObj(){
+  var c = null;
+  try{ c = examCountdown(); }catch(e){}
+  return {t:"announceStatus", at:Date.now(), lastChimeAt:lastChimeAt,
+    quiet:isQuietHours(), busy:Date.now() < announceBusyUntil,
+    countdown:c ? c.speech : "", countdownLabel:c ? c.label : "",
+    lastText:(lastChimeIndex >= 0 && CHIME_TEXTS[lastChimeIndex]) || "",
+    version:PAGE_VERSION};
+}
+function publishAnnounceStatus(){
+  if(TV) return;
+  var body = JSON.stringify(announceStatusObj());
+  REMOTE_HOSTS.forEach(function(host){
+    try{ fetch(host + "/" + ANNOUNCE_TOPIC,
+      {method:"POST", body:body, cache:"no-store", keepalive:true,
+       headers:{"Content-Type":"text/plain"}}).catch(function(){}); }catch(e){}
+  });
+}
+function speakCustomComment(text, loud, tries){
+  if(TV) return;
+  tries = tries || 0;
+  if(Date.now() < announceBusyUntil){
+    if(tries < 20) setTimeout(function(){
+      speakCustomComment(text, loud, tries + 1); }, 2000);
+    return;
+  }
+  if(!("speechSynthesis" in window)) return;
+  var seq = announceStart();
+  try{
+    if(!jaVoice) pickJaVoice();
+    var u = new SpeechSynthesisUtterance(text);
+    if(jaVoice){ u.voice = jaVoice; u.lang = jaVoice.lang || "ja-JP"; }
+    else u.lang = "ja-JP";
+    u.rate = 1.0; u.pitch = 1.05;
+    u.volume = loud ? 1.0 : CHIME_VOLUME;
+    u.onend = function(){ if(announceCurrent(seq)){
+      announceDone(seq); publishAnnounceStatus(); } };
+    u.onerror = function(){ if(announceCurrent(seq)) announceDone(seq); };
+    tryAutoUnlockAudio();
+    speechSynthesis.speak(u);
+  }catch(e){ announceDone(seq); }
+}
+(function(){
+  if(TV) return; /* phone speaks, TV silent */
+  var seenIds = {}, lastMsg = "", lastMsgTime = 0;
+  function nonceOk(key, n){
+    if(!(typeof n === "number" && n > 0)) return false;
+    var last = 0;
+    try{ last = +localStorage.getItem(key) || 0; }catch(e){}
+    if(n <= last) return false;
+    try{ localStorage.setItem(key, String(n)); }catch(e){}
+    return true;
+  }
+  function handle(m){
+    if(!m || m.event !== "message" || !m.message) return;
+    if(m.id){ if(seenIds[m.id]) return; seenIds[m.id] = 1;
+      if(Object.keys(seenIds).length > 400) seenIds = {}; }
+    var msg = String(m.message).trim();
+    if(msg === lastMsg && m.time && m.time - lastMsgTime <= 3) return;
+    lastMsg = msg; lastMsgTime = m.time || 0;
+    var o; try{ o = JSON.parse(msg); }catch(e){ return; }
+    if(!o || typeof o !== "object") return;
+    if(o.t === "statusRequest"){
+      if(nonceOk("kaoruAnnounceStatusNonce", o.n))
+        publishAnnounceStatus();
+      return;
+    }
+    if(o.t !== "say") return;
+    if(m.time && Date.now()/1000 - m.time > 600) return; /* stale */
+    var text = String(o.text || "")
+      .replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120);
+    if(!text) return;
+    if(!nonceOk("kaoruSayNonce", o.n)) return;
+    speakCustomComment(text, o.loud === true, 0);
+  }
+  REMOTE_HOSTS.forEach(function(host){
+    try{
+      var es = new EventSource(host + "/" + ANNOUNCE_TOPIC + "/sse?since=10m");
+      es.onmessage = function(ev){
+        try{ handle(JSON.parse(ev.data)); }catch(e){} };
+    }catch(e){}
+  });
+  function poll(){
+    REMOTE_HOSTS.forEach(function(host){
+      fetch(host + "/" + ANNOUNCE_TOPIC + "/json?poll=1&since=10m",
+        {cache:"no-store"})
+        .then(function(r){ return r.ok ? r.text() : ""; })
+        .then(function(t){ t.split("\n").forEach(function(line){
+          if(line){ try{ handle(JSON.parse(line)); }catch(e){} } }); })
+        .catch(function(){});
+    });
+  }
+  poll(); setInterval(poll, 10000);
+  setTimeout(publishAnnounceStatus, 3000);
+  setInterval(publishAnnounceStatus, 5*60000);
+})();
 function maybeChime(){
   if(DUMMY || isQuietHours()) return;
   var now = Date.now();
   if(now - lastChimeAt < CHIME_MIN_MS) return;
-  lastChimeAt = now;
+  noteChimeAt(now);
   playChime();
 }
 function noteUpdate(kind, sig){
