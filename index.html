@@ -748,7 +748,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.33.12</div>
+  <div id="patchMark">Version 1.33.13</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -763,7 +763,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20270101a";
+var PAGE_VERSION = "20270101b";
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -3549,7 +3549,7 @@ if(TV){
     /* ntfy remote (2026-12-30): phone ?remote=1 page publishes
        a channel id; only REMOTE_CHANNELS ids are accepted.
        Remote pin overrides config.json until "auto" is sent. */
-    var remoteSeen = {}, remoteLastTime = 0, remoteLastMsg = "", remoteStatusTimer = null;
+    var remoteSeen = {}, remoteSeenCount = 0, remoteLastTime = 0, remoteLastMsg = "", remoteStatusTimer = null;
     var remotePageStartAt = Date.now();
     /* Persist last processed message time so replays after a
        reload are ignored even before the nonce check. */
@@ -3935,7 +3935,24 @@ if(TV){
     function handleRemoteMsg(m){
       if(!m || m.event !== "message" || !m.message) return;
       if(m.id && remoteSeen[m.id]) return;
-      if(m.id) remoteSeen[m.id] = 1;
+      if(m.id){
+        remoteSeen[m.id] = m.time || 1;
+        /* Perf/stability (1.33.13): this dedup map only grew.
+           The TV page runs for days and every command/report
+           echo added an id forever. Replay window is since=5m
+           and commands older than 25s are rejected anyway, so
+           ids older than 10 min can never be needed again:
+           prune them once the map passes 400 entries. The
+           remoteLastTime/twin guards below still stop any
+           replay that slips past a pruned id. */
+        if(++remoteSeenCount > 400){
+          var cutoff = (m.time || 0) - 600;
+          for(var k in remoteSeen)
+            if(remoteSeen[k] > 1 && remoteSeen[k] < cutoff)
+              delete remoteSeen[k];
+          remoteSeenCount = Object.keys(remoteSeen).length;
+        }
+      }
       /* SSE/poll replay old messages on (re)connect; never let
          an older replay override a newer tap. */
       if(m.time && m.time < remoteLastTime) return;
@@ -4055,7 +4072,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.33.12 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.33.13 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
