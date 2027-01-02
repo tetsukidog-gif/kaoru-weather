@@ -748,7 +748,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.35.0</div>
+  <div id="patchMark">Version 1.35.1</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -763,7 +763,16 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20270101g";
+var PAGE_VERSION = "20270102a";
+/* Announce off switch (2027-01-02 request): config.json
+   "announceOff":true stops every non-rain announcement
+   (periodic prompt/countdown, config announce, loudWhisper,
+   custom comment, first-tap confirm). The rain loud alert is
+   NOT stopped. Set false or remove the key to resume.
+   Persisted so a reload knows before the first config poll. */
+var ANNOUNCE_OFF = false;
+try{ ANNOUNCE_OFF = localStorage.getItem("kaoruAnnounceOff") === "1"; }catch(e){}
+function announceOffNow(){ return ANNOUNCE_OFF === true; }
 /* Phone remote (2026-12-30, Tetsuki chose ntfy): open this
    page with ?remote=1 on the phone; buttons publish the channel
    id to a hard-to-guess ntfy topic, the TV page subscribes and
@@ -862,6 +871,15 @@ if(/[?&]remote=1/.test(location.search)){
      normally gives /kaoru-weather/, but be safe). */
   var m = location.pathname.match(/^(.*\/kaoru-weather)(\/|$)/);
   var CONFIG_URL = m ? m[1] + "/config.json" : "config.json";
+  function applyAnnounceOff(cfg){
+    var off = cfg.announceOff === true;
+    if(off === ANNOUNCE_OFF) return;
+    ANNOUNCE_OFF = off;
+    try{ localStorage.setItem("kaoruAnnounceOff", off ? "1" : "0"); }catch(e){}
+    if(off && typeof stopNonRainAnnounce === "function"){
+      try{ stopNonRainAnnounce(); }catch(e){}
+    }
+  }
   function checkAnnounce(cfg){
     /* Announce trigger: Tatyana sets "announce" in config.json to
        the current epoch ms; a running page that sees a fresh
@@ -874,6 +892,7 @@ if(/[?&]remote=1/.test(location.search)){
     try{ seen = +localStorage.getItem("kaoruAnnounceSeen") || 0; }catch(e){}
     if(at <= seen) return;
     try{ localStorage.setItem("kaoruAnnounceSeen", String(at)); }catch(e){}
+    if(cfg.announceOff === true) return; /* consumed while off */
     if(Date.now() - at > 10*60000) return; /* stale trigger */
     if(typeof tryAutoUnlockAudio === "function") tryAutoUnlockAudio();
     setTimeout(function(){
@@ -895,6 +914,7 @@ if(/[?&]remote=1/.test(location.search)){
     try{ seen = +localStorage.getItem("kaoruLoudWhisperSeen") || 0; }catch(e){}
     if(at <= seen) return;
     try{ localStorage.setItem("kaoruLoudWhisperSeen", String(at)); }catch(e){}
+    if(cfg.announceOff === true) return; /* consumed while off */
     if(Date.now() - at > 10*60000) return; /* stale trigger */
     if(typeof tryAutoUnlockAudio === "function") tryAutoUnlockAudio();
     setTimeout(function(){
@@ -963,6 +983,7 @@ if(/[?&]remote=1/.test(location.search)){
         if(typeof window.__kaoruApplyConfigChannel === "function"){
           try{ window.__kaoruApplyConfigChannel(cfg); }catch(e){}
         }
+        applyAnnounceOff(cfg);
         checkAnnounce(cfg);
         checkLoudWhisper(cfg);
         checkRadarTest(cfg);
@@ -4092,7 +4113,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.35.0 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.35.1 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -17502,6 +17523,16 @@ function announcePreemptOthers(){
   countdownAudio = null;
   try{ if("speechSynthesis" in window) speechSynthesis.cancel(); }catch(e){}
 }
+var rainVoiceActive = false;
+function stopNonRainAnnounce(){
+  /* announceOff turned on: silence a playing prompt/countdown/
+     one-off/custom comment now. Never touches the rain loud
+     alert: while it plays, only pause the others without
+     bumping seq (its onended chain must stay current). */
+  if(!rainVoiceActive){ announceSeq++; announceBusyUntil = 0; }
+  announcePreemptOthers();
+  if(!rainVoiceActive) duckTvVideo(false);
+}
 function speakCountdownFallback(c, seq){
   if(!announceCurrent(seq)) return; /* preempted: do not resurrect */
   if(!("speechSynthesis" in window)){ announceDone(seq); return; }
@@ -17559,6 +17590,7 @@ function speakCountdown(seq){
 var chimeAudio = null, chimeSpeakPending = false;
 function playChime(){
   if(TV) return; /* ANNOUNCE_SINGLE_SPEAKER: phone speaks, TV silent */
+  if(announceOffNow()) return; /* announceOff: rain alert only */
   if(Date.now() < announceBusyUntil && !playChime._retry) return;
   playChime._retry = false;
   var seq = announceStart();
@@ -17628,6 +17660,7 @@ function playChime(){
 var oneOffAudio = null;
 function playOneOffLoudWhisper(tries){
   if(TV) return; /* phone only, like other announcements */
+  if(announceOffNow()) return; /* announceOff: rain alert only */
   tries = tries || 0;
   if(Date.now() < announceBusyUntil){
     /* wait for the yuuri announcement to finish, do not overlap */
@@ -17671,7 +17704,8 @@ function announceStatusObj(){
   var c = null;
   try{ c = examCountdown(); }catch(e){}
   return {t:"announceStatus", at:Date.now(), lastChimeAt:lastChimeAt,
-    quiet:isQuietHours(), busy:Date.now() < announceBusyUntil,
+    quiet:isQuietHours(), announceOff:announceOffNow(),
+    busy:Date.now() < announceBusyUntil,
     countdown:c ? c.speech : "", countdownLabel:c ? c.label : "",
     lastText:(lastChimeIndex >= 0 && CHIME_TEXTS[lastChimeIndex]) || "",
     version:PAGE_VERSION};
@@ -17687,6 +17721,7 @@ function publishAnnounceStatus(){
 }
 function speakCustomComment(text, loud, tries){
   if(TV) return;
+  if(announceOffNow()) return; /* announceOff: rain alert only */
   tries = tries || 0;
   if(Date.now() < announceBusyUntil){
     if(tries < 20) setTimeout(function(){
@@ -17764,6 +17799,7 @@ function speakCustomComment(text, loud, tries){
   setInterval(publishAnnounceStatus, 5*60000);
 })();
 function maybeChime(){
+  if(announceOffNow()) return; /* announceOff: rain alert only */
   if(DUMMY || isQuietHours()) return;
   var now = Date.now();
   if(now - lastChimeAt < CHIME_MIN_MS) return;
@@ -19376,6 +19412,7 @@ function playRainLoudVoice(){
   /* Rain alert preempts a whisper announcement instead of
      overlapping it (2026-12-31 overlap report). */
   var seq = announceStart();
+  rainVoiceActive = true;
   announcePreemptOthers(); /* stop + invalidate chime/countdown chain */
   try{
     if(!rainLoudAudio) rainLoudAudio = new Audio(RAIN_LOUD_SRC);
@@ -19391,18 +19428,18 @@ function playRainLoudVoice(){
         var p2 = rainLoudAudio.play();
         if(p2 && p2.catch) p2.catch(function(){
           if(!announceCurrent(seq)) return;
-          duckTvVideo(false); announceDone(seq); });
-      } else { duckTvVideo(false); announceDone(seq); }
+          rainVoiceActive = false; duckTvVideo(false); announceDone(seq); });
+      } else { rainVoiceActive = false; duckTvVideo(false); announceDone(seq); }
     };
     rainLoudAudio.onerror = function(){
       if(!announceCurrent(seq)) return;
-      duckTvVideo(false); announceDone(seq); };
+      rainVoiceActive = false; duckTvVideo(false); announceDone(seq); };
     rainLoudAudio.pause(); rainLoudAudio.currentTime = 0;
     var p = rainLoudAudio.play();
     if(p && p.catch) p.catch(function(){
       if(!announceCurrent(seq)) return;
-      duckTvVideo(false); announceDone(seq); });
-  }catch(e){ duckTvVideo(false); announceDone(seq); }
+      rainVoiceActive = false; duckTvVideo(false); announceDone(seq); });
+  }catch(e){ rainVoiceActive = false; duckTvVideo(false); announceDone(seq); }
 }
 function playRainAlertTest(){
   /* Test: same loud alert as the real 1-hour-before warning
