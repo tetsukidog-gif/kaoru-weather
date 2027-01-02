@@ -748,7 +748,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.35.2</div>
+  <div id="patchMark">Version 1.35.3</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -763,7 +763,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20270102b";
+var PAGE_VERSION = "20270102c";
 /* Announce off switch (2027-01-02 request): config.json
    "announceOff":true stops every non-rain announcement
    (periodic prompt/countdown, config announce, loudWhisper,
@@ -4129,7 +4129,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.35.2 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.35.3 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
@@ -18647,6 +18647,92 @@ function fetchTimeout(url, ms){
     clearTimeout(timer); return r;
   }, function(e){ clearTimeout(timer); throw e; });
 }
+/* NEWS_FIRST_SEEN_EXPIRY (1.35.3, 2027-01-02): Google News RSS
+   sometimes re-dates old 山陽新聞 articles with a fresh pubDate
+   (e.g. ロピア福山出店, original 2026-05-12, RSS date
+   2027-01-01), so the pubDate freshness gate alone lets old
+   headlines through. Record when each headline was FIRST seen
+   (by hash) and expire it 2 days after that (新店 14 days) no
+   matter how the RSS date moves. The record is pruned (45 days)
+   and capped (800) so always-on devices do not grow it forever.
+   山陽新聞 is demoted below other sources (not excluded), and
+   standing/retrospective headlines are dropped. */
+var NEWS_FIRST_SEEN_KEY = "kaoru-news-firstseen";
+var newsFirstSeen = null, newsFirstSeenDirty = false;
+function newsTitleKey(t){
+  return (t||"").replace(/[\s　、。・:：!！?？「」『』【】()（）\[\]|｜\-—~〜…]/g,"");
+}
+function newsHash(t){
+  var k = newsTitleKey(t), h = 5381;
+  for(var i=0;i<k.length;i++) h = ((h<<5)+h+k.charCodeAt(i)) >>> 0;
+  return h.toString(36) + "-" + k.length;
+}
+function loadNewsFirstSeen(){
+  if(newsFirstSeen) return newsFirstSeen;
+  try{ newsFirstSeen = JSON.parse(localStorage.getItem(NEWS_FIRST_SEEN_KEY)||"null"); }
+  catch(e){ newsFirstSeen = null; }
+  return newsFirstSeen;
+}
+function saveNewsFirstSeen(){
+  if(!newsFirstSeenDirty || !newsFirstSeen) return;
+  newsFirstSeenDirty = false;
+  var now = Date.now(), keys = Object.keys(newsFirstSeen);
+  keys.forEach(function(k){
+    if(now - newsFirstSeen[k] > 45*24*3600*1000) delete newsFirstSeen[k];
+  });
+  keys = Object.keys(newsFirstSeen);
+  if(keys.length > 800){
+    keys.sort(function(a,b){ return newsFirstSeen[a]-newsFirstSeen[b]; });
+    keys.slice(0, keys.length-800).forEach(function(k){ delete newsFirstSeen[k]; });
+  }
+  try{ localStorage.setItem(NEWS_FIRST_SEEN_KEY, JSON.stringify(newsFirstSeen)); }catch(e){}
+}
+function newsFirstSeenAt(title, seedAt){
+  var store = loadNewsFirstSeen();
+  if(!store){ store = newsFirstSeen = {}; }
+  var h = newsHash(title);
+  if(!store[h]){ store[h] = seedAt || Date.now(); newsFirstSeenDirty = true; }
+  return store[h];
+}
+function newsSeenExpired(cat, title){
+  var limit = (cat==="新店" ? 14 : 2) * 24*3600*1000;
+  return Date.now() - newsFirstSeenAt(title) > limit;
+}
+var NEWS_STANDING = /【PR】|広告|保存版|完全ガイド|傑作選|再放送|アーカイブ|振り返る|あの頃|懐かしの|おすすめ\d+選|【まとめ】|ランキングTOP/;
+function isStandingNews(t){ return NEWS_STANDING.test(t||""); }
+function newsSourcePenalty(cat, source){
+  /* 山陽新聞 demotion: sort as if this much older, so other
+     sources win the card/ticker slots; alone it still shows. */
+  if((source||"").indexOf("山陽新聞") < 0) return 0;
+  return (cat==="新店" ? 7*24 : 36) * 3600*1000;
+}
+function sortNewsItems(cat, items){
+  items.sort(function(a,b){
+    return (pubTime(b.pub)-newsSourcePenalty(cat,b.source)) -
+           (pubTime(a.pub)-newsSourcePenalty(cat,a.source));
+  });
+  return items;
+}
+function newsSimilar(a, b){
+  var x = newsTitleKey(a), y = newsTitleKey(b);
+  if(!x || !y) return false;
+  if(x.slice(0,12) === y.slice(0,12)) return true;
+  function grams(t){ var g={}, n=0;
+    for(var i=0;i+1<t.length;i++){ var k=t.slice(i,i+2); if(!g[k]){ g[k]=1; n++; } }
+    return {g:g, n:n}; }
+  var gx = grams(x), gy = grams(y), hit = 0;
+  Object.keys(gx.g).forEach(function(k){ if(gy.g[k]) hit++; });
+  return hit / Math.max(1, Math.min(gx.n, gy.n)) >= 0.7;
+}
+function dedupeSimilarNews(cat, items){
+  if(cat!=="炎上" && cat!=="ゴシップ") return items;
+  var out = [];
+  items.forEach(function(it){
+    if(!out.some(function(o){ return newsSimilar(o.title, it.title); }))
+      out.push(it);
+  });
+  return out;
+}
 function filterNewsItems(cat, rawItems, maxAgeDays){
   var out = [];
   (rawItems||[]).forEach(function(it){
@@ -18665,10 +18751,10 @@ function filterNewsItems(cat, rawItems, maxAgeDays){
       if(OPEN_WORDS.some(function(w){ return raw.indexOf(w)>=0; }) &&
          NEAR.some(function(p){ return raw.indexOf(p)>=0; }) &&
          usable(t, 72) && raw.indexOf("閉店")<0 &&
-         raw.indexOf("閉館")<0 &&
+         raw.indexOf("閉館")<0 && !isStandingNews(t) &&
          !isWeatherForecast(t)) out.push(item);
     } else if(usable(t, (cat==="ネット"||cat==="炎上"||cat==="ゴシップ"||cat==="福山") ? 72 : 40) &&
-              !isWeatherForecast(t)) out.push(item);
+              !isStandingNews(t) && !isWeatherForecast(t)) out.push(item);
   });
   var capDays = cat==="新店" ? 30 : 2;
   var maxAge = Math.min(maxAgeDays || capDays, capDays) * 24*3600*1000;
@@ -18678,8 +18764,11 @@ function filterNewsItems(cat, rawItems, maxAgeDays){
        never aged out (25 Dec news still shown 30 Dec). */
     return t && Date.now()-t <= maxAge && t <= Date.now()+3600000;
   });
-  out.sort(function(a,b){ return pubTime(b.pub)-pubTime(a.pub); });
-  return out.slice(0,8);
+  /* NEWS_FIRST_SEEN_EXPIRY: re-dated RSS items die by first sight */
+  out = out.filter(function(it){ return !newsSeenExpired(cat, it.title); });
+  saveNewsFirstSeen();
+  sortNewsItems(cat, out);
+  return dedupeSimilarNews(cat, out).slice(0,8);
 }
 function fetchCategoryDirect(cat, q, maxAgeDays, proxyIdx, reverse){
   /* Google News RSS XML via a CORS proxy. rss2json hit its
@@ -18826,10 +18915,16 @@ function pruneNews(byCat){
   Object.keys(byCat||{}).forEach(function(cat){
     out[cat] = (byCat[cat]||[]).filter(function(it){
       if(!it || typeof it!=="object" || !it.title) return false;
+      if(isStandingNews(it.title)) return false;
       var t = pubTime(it.pub);
-      return t && now-t <= newsMaxAgeMs(cat) && t <= now+3600000;
+      if(!(t && now-t <= newsMaxAgeMs(cat) && t <= now+3600000)) return false;
+      /* NEWS_FIRST_SEEN_EXPIRY also on cache/render/save/sweep */
+      return !newsSeenExpired(cat, it.title);
     });
+    sortNewsItems(cat, out[cat]);
+    out[cat] = dedupeSimilarNews(cat, out[cat]);
   });
+  saveNewsFirstSeen();
   return out;
 }
 function renderNews(byCat){
@@ -19241,7 +19336,24 @@ setInterval(function(){
 }, 5*60000);
 try{
   var cachedNews = JSON.parse(localStorage.getItem("kaoru-news-bycat")||"null");
-  if(cachedNews && !DUMMY){ if(!(cachedNews["炎上"]||[]).length) cachedNews["炎上"] = ENJO_SEED.slice(); cachedNews = pruneNews(cachedNews); lastNewsByCat = cachedNews; try{ localStorage.setItem("kaoru-news-bycat", JSON.stringify(cachedNews)); }catch(e){} renderNews(cachedNews); }
+  if(cachedNews && !DUMMY){
+    if(!loadNewsFirstSeen()){
+      /* NEWS_CACHE_MIGRATION (1.35.3): first run after the
+         first-seen expiry landed. Cached 山陽新聞 items may be
+         re-dated old articles with no first-seen record, so
+         drop them once; the next fetch brings legitimate ones
+         back (demoted). Seed the rest from their pub time. */
+      Object.keys(cachedNews).forEach(function(cat){
+        cachedNews[cat] = (cachedNews[cat]||[]).filter(function(it){
+          return it && (it.source||"").indexOf("山陽新聞") < 0;
+        });
+        cachedNews[cat].forEach(function(it){
+          if(it && it.title) newsFirstSeenAt(it.title, pubTime(it.pub) || Date.now());
+        });
+      });
+      saveNewsFirstSeen();
+    }
+    if(!(cachedNews["炎上"]||[]).length) cachedNews["炎上"] = ENJO_SEED.slice(); cachedNews = pruneNews(cachedNews); lastNewsByCat = cachedNews; try{ localStorage.setItem("kaoru-news-bycat", JSON.stringify(cachedNews)); }catch(e){} renderNews(cachedNews); }
 }catch(e){}
 
 /* ---------- screen rotation (pattern B) ----------
