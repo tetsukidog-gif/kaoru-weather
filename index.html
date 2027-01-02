@@ -748,7 +748,7 @@
     <div class="dot warnDot" id="dotWarn"></div>
   </div>
   <div id="tap">タップで全画面</div>
-  <div id="patchMark">Version 1.35.1</div>
+  <div id="patchMark">Version 1.35.2</div>
   <div id="voiceCredit">VOICEVOX:ずんだもん / VOICEVOX:四国めたん</div>
 </div></div></div>
 <div id="scrollSpacer"></div>
@@ -763,7 +763,7 @@
    re-sending / re-casting (2026-12-29). Loop guard: at most
    one reload per version per 5 minutes (sessionStorage), so a
    Pages propagation lag cannot spin; it retries after 5 min. */
-var PAGE_VERSION = "20270102a";
+var PAGE_VERSION = "20270102b";
 /* Announce off switch (2027-01-02 request): config.json
    "announceOff":true stops every non-rain announcement
    (periodic prompt/countdown, config announce, loudWhisper,
@@ -4009,11 +4009,26 @@ if(TV){
       }
       applyRemote(msg, false, m.time || 0);
     }
+    /* SSE health per host (1.35.2): ntfy sends an "open" event
+       on connect and a "keepalive" every ~45s (verified live
+       2027-01-02). While a host's SSE proved alive within
+       75s, pollRemote skips that host: commands are published
+       to both hosts, so one live SSE is enough, and the old
+       10s x 2-host polling (12 fetches/min, 24/7 on the old
+       phone) only runs for hosts whose SSE is actually down.
+       A silently dead SSE (no error, no keepalive) resumes
+       polling within 75s; the twin host still delivers taps
+       meanwhile. */
+    var remoteSseAliveAt = {};
     REMOTE_HOSTS.forEach(function(host){
       try{
         var es = new EventSource(host + "/" + REMOTE_TOPIC +
                                  "/sse?since=5m");
+        var markAlive = function(){ remoteSseAliveAt[host] = Date.now(); };
+        es.addEventListener("open", markAlive);
+        es.addEventListener("keepalive", markAlive);
         es.onmessage = function(ev){
+          markAlive();
           try{ handleRemoteMsg(JSON.parse(ev.data)); }catch(e){}
         };
       }catch(e){}
@@ -4024,6 +4039,7 @@ if(TV){
        page (re)loaded is not missed. */
     function pollRemote(){
       REMOTE_HOSTS.forEach(function(host){
+        if(Date.now() - (remoteSseAliveAt[host] || 0) < 75000) return;
         fetch(host + "/" + REMOTE_TOPIC +
               "/json?poll=1&since=5m", {cache:"no-store"})
           .then(function(r){ return r.ok ? r.text() : ""; })
@@ -4113,7 +4129,7 @@ function fit(){
        pillarboxed (viewport aspect narrower than 16:9), which
        the page cannot fill from inside. */
     var pm = $("patchMark");
-    if(pm) pm.textContent = "TV Version 1.35.1 \u00b7 " +
+    if(pm) pm.textContent = "TV Version 1.35.2 \u00b7 " +
       innerWidth + "\u00d7" + innerHeight;
     return;
   }
